@@ -32,6 +32,12 @@ An interrupted or paused download keeps complete chunks in memory while its file
 
 The release check is to pause or interrupt a multi-chunk Telegram download, resume from a nonzero offset, and verify the saved file's SHA-256. Also check that cancellation restarts from zero and that replacing the attachment discards cached bytes.
 
+## Phase 8 resumable uploads
+
+For files over 10 MiB and up to 100 MiB, an active upload tracks acknowledged Telegram file parts in memory. The upload stays bound to the chosen destination and signed-in account. Limitless sends the message only after the parts are uploaded. Cancelling or dismissing discards local progress, and Telegram expires its temporary parts. This uses the existing Telegram connection and requires no new paid service.
+
+The release check is to interrupt a large upload, retry without resending acknowledged parts, and verify that Telegram receives one file with the original SHA-256. Also check that an expired staging session can restart with the same send ID used for retry protection.
+
 ## Shared core and mobile behavior
 
 - Share file models, library screens, search, folders, tags, and export/import across platforms. Keep file picking, download destinations, share actions, and session storage behind platform-specific interfaces. [Capacitor setup](https://capacitorjs.com/docs/getting-started)
@@ -62,4 +68,4 @@ The release check is to pause or interrupt a multi-chunk Telegram download, resu
 3. Demonstrate the user workflow and record the checks performed, defects, and known limits in the pull request. For Telegram or storage changes, include a failure or recovery case.
 4. Close the milestone when its acceptance checks pass. Record any scope or budget decision before starting the next phase.
 
-**Current milestone** — [Phase 8 resumable downloads](TELEGRAM_TEST.md#phase-8-resumable-downloads) are implemented and passed mocked tests. Live Telegram verification is pending. [Phase 8 live encrypted backup and restore](TELEGRAM_TEST.md#phase-8-encrypted-organization-backup) passed from the protected web Preview to Android, including rejection of a wrong passphrase. [Phase 7 live beta checks](TELEGRAM_TEST.md#phase-7-private-web-beta) passed on the protected Preview for Telegram sign-in, same-account backup restore, a SHA-256-verified subgroup file transfer, and sign-out. The Phase 5 Android debug app passed [real-phone testing](TELEGRAM_TEST.md#phase-5-android-app), and [Phase 4 live index recovery](TELEGRAM_TEST.md#phase-4-organization-and-recovery) passed for same-account restore without duplicates.
+**Current milestone** — [Phase 8 resumable uploads](TELEGRAM_TEST.md#phase-8-resumable-uploads) passed mocked tests and await live Telegram verification. The owner reported completing the [live download resume test](TELEGRAM_TEST.md#phase-8-resumable-downloads), and its checksum is unverified. [Phase 8 live encrypted backup and restore](TELEGRAM_TEST.md#phase-8-encrypted-organization-backup) passed from the protected web Preview to Android, including rejection of a wrong passphrase. [Phase 7 live beta checks](TELEGRAM_TEST.md#phase-7-private-web-beta) passed on the protected Preview for Telegram sign-in, same-account backup restore, a SHA-256-verified subgroup file transfer, and sign-out. The Phase 5 Android debug app passed [real-phone testing](TELEGRAM_TEST.md#phase-5-android-app), and [Phase 4 live index recovery](TELEGRAM_TEST.md#phase-4-organization-and-recovery) passed for same-account restore without duplicates.

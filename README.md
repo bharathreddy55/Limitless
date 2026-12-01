@@ -37,6 +37,8 @@ Album and favorite changes are saved in this browser for the connected account. 
 
 If a download is interrupted after receiving complete chunks, keep the file details open and choose **Resume download**. Use **Pause download** to stop and keep the received bytes, or **Cancel download** to discard them. Closing the details discards partial data. Before resuming, Limitless confirms that Telegram still has the same attachment.
 
+For uploads over 10 MiB and up to 100 MiB, **Pause upload** preserves the parts Telegram acknowledged while the job stays open. Choose **Resume upload** to continue after pausing or losing the connection. If Telegram no longer has the staged parts, Limitless asks you to retry from the beginning.
+
 ### Use private Telegram chats for subgroups
 
 While signed in to Telegram in Limitless, open **Telegram subgroups**, select an existing album, and enter a subgroup name. **Add subgroup** saves the setup in this browser, creates a private group under your Telegram account, and moves it to **Archived Chats**. Its Telegram title uses `Album · Subgroup`. Repeat for as many subgroups as you need, subject to Telegram’s group and rate limits.

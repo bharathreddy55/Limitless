@@ -133,12 +133,20 @@ A mocked browser test passed for saving an encrypted copy in Saved Messages, reu
 
 ## Phase 8 resumable downloads
 
-Mocked browser tests passed for pause and timeout recovery from a nonzero offset, an exact match with the original bytes, restart from zero after cancellation or discard, and rejection of a replaced attachment. Real Telegram verification is pending on the protected Preview and Android.
+Mocked browser tests passed for pause and timeout recovery from a nonzero offset, an exact match with the original bytes, restart from zero after cancellation or discard, and rejection of a replaced attachment. The project owner reported completing the live resume test. The platform, retained byte count, and downloaded file's SHA-256 remain unverified.
 
 1. Download a disposable file larger than 256 KiB from Saved Messages or a linked subgroup. Pause or interrupt the download once **Pause download** is available. Check that Limitless reports retained bytes.
 2. Restore connectivity if needed. Choose **Resume download**, save the file, and compare its SHA-256 with the original.
 3. Try **Cancel download** or **Discard partial download** before completion. The next attempt should start from zero.
 4. While a download is paused, change the attachment in its Telegram message and attempt to resume. Verify that Limitless discards the partial copy and prompts for a refresh.
+
+## Phase 8 resumable uploads
+
+Mocked browser tests passed for pause and resume without resending acknowledged parts, an exact match with the original downloaded bytes, and restart after staging expiry with the original send ID. Live Telegram verification is pending on the protected Preview and Android.
+
+1. Choose a disposable file over 10 MiB and up to 100 MiB. Start uploading to Saved Messages or an existing subgroup. Pause once **Pause upload** is available.
+2. Select **Resume upload**. Confirm the upload continues from its retained progress and that Telegram receives one message in the intended destination. Download the file and compare its SHA-256 with the original.
+3. If Telegram expires the staged parts, confirm Limitless prompts for a retry from the beginning and the destination receives only one final message.
 
 ## Run the Phase 2 mobile test lab
 

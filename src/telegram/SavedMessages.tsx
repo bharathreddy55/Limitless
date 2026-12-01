@@ -7,7 +7,7 @@ import { folderPaths, formatSize, isMedia, type Folder } from '../library'
 import { addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
   updateTelegramMetadata, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { describeFailure, isExpiredTelegramSession, TelegramError } from './connection'
-import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type UploadId } from './saved-client'
+import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
@@ -21,11 +21,13 @@ type Challenge =
   | { kind: 'password' }
 type Job = {
   file: File
-  id: UploadId
-  state: 'ready' | 'sending' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
+  transfer: StagedUpload
+  state: 'ready' | 'sending' | 'paused' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
   progress: number
 }
-type EncryptedUpload = Pick<Job, 'file' | 'id'>
+type EncryptedUpload = { file: File; id: UploadId }
+
+const pausedUpload = new DOMException('Upload paused', 'AbortError')
 
 const deliveries = { app: 'your signed-in Telegram app', sms: 'SMS', call: 'a phone call', email: 'email' }
 const rpcFailure = (reason: unknown, fallback: string) => describeFailure(reason, fallback, 'production')
@@ -444,29 +446,30 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
 
   function stageFile(file: File | undefined) {
-    if (!file || pending.current || job) return
+    const client = session.current
+    if (!file || !client || pending.current || job) return
     setError('')
     setNotice('')
     if (file.size === 0) {
       setError('Choose a file that contains data.')
       return
     }
-    setJob({ file, id: newUploadId(), state: 'ready', progress: 0 })
+    setJob({ file, transfer: client.createUpload(file, newUploadId(), sourcePeer), state: 'ready', progress: 0 })
   }
 
   function sendFile() {
     const client = session.current
-    if (!client || !job || !['ready', 'failed', 'cancelled'].includes(job.state) || pending.current) return
+    if (!client || !job || !['ready', 'paused', 'failed', 'cancelled'].includes(job.state) || pending.current) return
     const controller = new AbortController()
     sendAbort.current = controller
-    setJob({ ...job, state: 'sending', progress: 0 })
+    setJob({ ...job, state: 'sending', progress: Math.floor(100 * job.transfer.uploaded / job.file.size) })
     void run(`Sending to ${sourceName}…`, 'Could not send the file. Retry the same transfer after checking your connection.', async () => {
       try {
-        const file = await client.upload(job.file, job.id, controller.signal, (sent, total) => {
+        const file = await job.transfer.run(controller.signal, (sent, total) => {
           if (!controller.signal.aborted && total > 0) {
             setJob((current) => current && { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) })
           }
-        }, sourcePeer)
+        })
         setFiles((current) => mergeFiles(current, [file]))
         setSearch('')
         setFilter('all')
@@ -478,8 +481,14 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
           setJob({ ...job, state: 'uncertain' })
           setNotice('Telegram has already seen this upload ID. Refresh the current chat to check for the file.')
         } else if (controller.signal.aborted) {
-          setJob({ ...job, state: 'cancelled' })
-          setNotice('Transfer cancelled locally. Retry this transfer to reuse its upload ID.')
+          if (controller.signal.reason === pausedUpload) {
+            setJob({ ...job, state: 'paused' })
+            setNotice('Upload paused. You can resume this transfer.')
+          } else {
+            job.transfer.reset()
+            setJob({ ...job, state: 'cancelled', progress: 0 })
+            setNotice('Transfer cancelled locally. Retry this transfer to reuse its upload ID.')
+          }
         } else {
           setJob({ ...job, state: 'failed' })
           throw reason
@@ -610,12 +619,16 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
         {!job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose file</button>
           : job.state === 'sending' ? <div className="saved-progress">
             <progress aria-label="Upload progress" max={100} value={job.progress} />
+            {job.transfer.uploaded > 0 && job.transfer.uploaded < job.file.size &&
+              <button className="button" onClick={() => sendAbort.current?.abort(pausedUpload)}>Pause upload</button>}
             <button className="button" onClick={() => sendAbort.current?.abort()}>Cancel upload</button>
           </div> : <div className="saved-actions">
             {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy)} onClick={sendFile}>
               {possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
             </button>}
-            {(job.state === 'failed' || job.state === 'cancelled') && <button className="button primary" disabled={Boolean(busy)} onClick={sendFile}>Retry same transfer</button>}
+            {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy)} onClick={sendFile}>
+              {job.transfer.uploaded ? 'Resume upload' : 'Retry same transfer'}
+            </button>}
             <button className="button" disabled={Boolean(busy)} onClick={() => {
               setJob(undefined); setError(''); setNotice('')
             }}>{job.state === 'confirmed' ? 'Done' : 'Dismiss'}</button>

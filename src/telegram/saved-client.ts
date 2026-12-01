@@ -4,6 +4,7 @@ import { androidDevice, isAndroidApp } from '../android-device'
 import type { RemoteDisplayFile } from '../library'
 import type { TelegramChatAddress } from '../storage'
 import { encryptedIndexCaption, encryptedIndexFilename, encryptedIndexSizeLimit } from './encrypted-index'
+import { canResumeUpload, createUploadParts } from './resumable-upload'
 
 const PAGE_SIZE = 30
 export const downloadLimit = 100 * 1024 * 1024
@@ -13,6 +14,12 @@ const downloadPartKiB = 256
 const downloadPartBytes = downloadPartKiB * 1024
 export type HistoryOffset = { id: number; date: number }
 export type UploadId = { low: number; high: number }
+type UploadProgress = (sent: number, total: number) => void
+export type StagedUpload = {
+  readonly uploaded: number
+  reset(): void
+  run(signal: AbortSignal, onProgress: UploadProgress): Promise<SavedFile>
+}
 export type SavedFile = RemoteDisplayFile & {
   accountId: number
   messageId: number
@@ -167,8 +174,10 @@ export async function createSavedSession() {
   }
 
   async function sendDocument(file: File, id: UploadId, source: TelegramChatAddress | null, signal: AbortSignal,
-    progressCallback?: (sent: number, total: number) => void, caption?: string) {
-    return client.sendMedia(await inputPeer(source), InputMedia.document(file, {
+    { input = file, progressCallback, caption }: { input?: File | tl.RawInputFileBig; progressCallback?: UploadProgress; caption?: string } = {}) {
+    const peer = await inputPeer(source)
+    signal.throwIfAborted()
+    return client.sendMedia(peer, InputMedia.document(input, {
       fileName: file.name,
       fileMime: file.type || 'application/octet-stream',
     }), { randomId: Long.fromBits(id.low, id.high), abortSignal: signal, progressCallback, caption })
@@ -204,7 +213,7 @@ export async function createSavedSession() {
     },
 
     async uploadEncryptedIndex(file: File, id: UploadId) {
-      const message = await sendDocument(file, id, null, AbortSignal.timeout(120000), undefined, encryptedIndexCaption)
+      const message = await sendDocument(file, id, null, AbortSignal.timeout(120000), { caption: encryptedIndexCaption })
       if (!isEncryptedIndexMessage(connection.accountId, message)) {
         throw new TelegramError('Telegram did not confirm the encrypted backup in Saved Messages.')
       }
@@ -247,12 +256,32 @@ export async function createSavedSession() {
       return missing
     },
 
-    async upload(file: File, id: UploadId, signal: AbortSignal, onProgress: (sent: number, total: number) => void, source: TelegramChatAddress | null = null) {
+    createUpload(file: File, id: UploadId, source: TelegramChatAddress | null): StagedUpload {
       const account = connection.accountId
-      const message = await sendDocument(file, id, source, signal, onProgress)
-      const confirmed = savedFile(account, message, source)
-      if (!confirmed) throw new TelegramError('Telegram returned an unexpected message. Refresh the current chat before sending again.')
-      return confirmed
+      const parts = canResumeUpload(file) ? createUploadParts(client, file, () => {
+        const { low, high } = newUploadId()
+        return Long.fromBits(low, high)
+      }) : undefined
+      return {
+        get uploaded() { return parts?.uploaded ?? 0 },
+        reset() { parts?.reset() },
+        async run(signal, onProgress) {
+          if (connection.accountId !== account) throw new TelegramError('Reconnect the account that started this upload.')
+          const input = await parts?.send(signal, onProgress)
+          try {
+            const message = await sendDocument(file, id, source, signal, { input, progressCallback: onProgress })
+            const confirmed = savedFile(account, message, source)
+            if (!confirmed) throw new TelegramError('Telegram returned an unexpected message. Refresh the current chat before sending again.')
+            return confirmed
+          } catch (error) {
+            if (parts && tl.RpcError.is(error) && /^(?:FILE_PART_\d+_MISSING|FILE_ID_INVALID)$/.test(error.text)) {
+              parts.reset()
+              throw new TelegramError('Telegram lost the staged upload parts. Retry to upload the file from the beginning.')
+            }
+            throw error
+          }
+        },
+      }
     },
 
     async download(file: SavedFile, limit: number, signal: AbortSignal, onProgress: (received: number, total: number) => void) {
