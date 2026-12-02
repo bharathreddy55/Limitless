@@ -187,7 +187,7 @@ Mocked browser tests verified that files could be added to a single selection or
 
 Mocked browser tests found same-name files in distinct linked chats, excluded an unrelated chat, located an older result, and recovered from a timed-out history request. Opening results preserved their source links and albums, and the download matched the selected chat's file. The simulated Android flow found and opened a Saved Messages result.
 
-**Live same-name subgroup search passed by owner report.** The project owner confirmed that linked-chat search found files with the same name in different subgroups. The test platform was unspecified.
+**Live same-name subgroup search passed on desktop web.** The project owner confirmed that Limitless showed two files with the same name as separate results, each with the correct subgroup label.
 
 1. Put disposable files with the same filename in two linked subgroups. From Saved Messages, open **Search linked chats**, enter part of the filename, and choose **Search**. Verify that each result shows the correct subgroup.
 2. Choose **Search older pages** to look beyond the most recent page in each chat. Verify that results from earlier pages remain visible.
