@@ -13,7 +13,7 @@ npm run dev
 
 Open the local address printed by Vite. Use the same address each time to open the same library. Run `npm run build` to type-check and bundle the app.
 
-See the [phased project plan](PROJECT_PLAN.md) for Telegram integration, Android and iOS builds, and distribution.
+See the [sprint plan](PROJECT_PLAN.md#sprint-plan) for what has shipped and the remaining web, Android, and iOS release work.
 
 The local development server provides a [Telegram test lab](TELEGRAM_TEST.md) and a [one-file production pilot](TELEGRAM_TEST.md#run-the-production-account-pilot) for Phase 2.
 
