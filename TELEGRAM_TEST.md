@@ -217,6 +217,35 @@ Mocked browser tests confirmed that a ZIP retry and an originals resume reused t
 2. Repeat using **Download originals**. Use **Pause download** on the second file and choose **Resume download**. Save the completed files and compare their bytes.
 3. Pause another batch partway through and choose **Cancel download**. Reopen the download and verify that it starts with the first file.
 
+## Sprint 6 live verification
+
+The December 2, 2026 baseline uses the protected Preview from commit `3121064` and the signed Android debug APK from application commit `da5c463`. The APK SHA-256 is `b5e01f68689438044cf70a2d760fcf905b8e53e22a1faa8751b7495dfbd7cf5a`. Later documentation commits can update the Preview without changing the application. [Protected web Preview](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/)
+
+The baseline production build and mocked browser regressions passed. The browser run covered ZIP retry, original-file pause and resume, reuse of completed files, cancellation, byte comparisons, and the simulated Android save path. The Android APK signature and all four test kit checksums were independently verified.
+
+Use one disposable subgroup you control. The local test kit contains three generated files and a same-size mismatch copy. Keep the mismatch copy on your device for the comparison.
+
+| Local fixture | Bytes | Expected SHA-256 |
+| --- | ---: | --- |
+| `sprint6-a-64k.bin` | 65,536 | `436d4d2110dac086cf3370b77b8b704431a0f35c3a8bd40f74adf4ab02176d77` |
+| `sprint6-b-32mib.bin` | 33,554,605 | `b42cba9e0cafc82c136458c45c68f073688929a43f06ff2852580a4155685017` |
+| `sprint6-c-16k.bin` | 16,384 | `23a8484a106e86c59c58caa1670a08d7f3d303cf3b1050559e0591bd22ff88b9` |
+| `sprint6-checksum-mismatch-64k.bin` | 65,536 | `19d278fb87a8bda0e21267fa52e8c51d493b59723f52bfa31fee539e9830d6f3` |
+
+1. **Prepare the subgroup once.** Stage A first and rename it `sprint6-a-renamed.bin`. Use **Add more files** to add B, then C, then the mismatch copy. Remove the mismatch copy and confirm the edited name and A, B, C upload order. Send the three files. If time permits during B, choose **Pause upload**, then **Resume upload**. Verify each file appears once. Both platforms can reuse these three attachments for download checks.
+2. **Batch recovery.** Select only the three attachments and choose **Download ZIP**. When the progress message shows file 2 of 3, pause or interrupt connectivity. After restoring connectivity, confirm one file was retained and choose **Resume download** or **Retry download**. Save and extract the ZIP. Verify the three filenames and hashes. Repeat with **Download originals**. Pause one more attempt and cancel it, then verify that the fresh attempt starts at file 1.
+3. **In-app checksum and single-file recovery.** Open A in the subgroup, choose **Download**, then open **Verify download**. Select the local A file and check the match. Select the mismatch copy and check the rejection. Open B, pause after bytes have been retained, resume, and compare B’s SHA-256 with the manifest.
+4. **Linked-chat search and refresh.** Search for a known older attachment, continue to older pages, and confirm the result’s subgroup label. Interrupt a search and verify recovery with **Continue search**. Make a change to a disposable file directly in Telegram and confirm the change appears after refreshing the subgroup.
+
+| Live check | Desktop web | Android |
+| --- | --- | --- |
+| File review edits and large upload pause and resume | Pending | Pending |
+| ZIP and separate-file batch recovery and cancellation | Pending | Pending |
+| In-app checksum match and mismatch, and single-download recovery | Pending | Pending |
+| Linked-chat pagination, retry, and refresh after Telegram changes | Pending | Pending |
+
+Record the build or URL, browser or Android device and WebView, retained count or byte count, and expected and actual hashes where relevant. Record which action triggered recovery and whether the final chat showed one copy.
+
 ## Run the Phase 2 mobile test lab
 
 Build the dedicated test bundle from the repo. It uses the same lab as desktop and keeps its sessions in memory. Capacitor loads the bundle from its local app origin, and the lab checks for a secure cryptography context before showing credential fields. The regular web build stays separate.

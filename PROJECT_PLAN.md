@@ -140,4 +140,4 @@ The release check is to interrupt the second of three files in each format, then
 3. Demonstrate the user workflow and record the checks performed, defects, and known limits in the pull request. For Telegram or storage changes, include a failure or recovery case.
 4. Close the milestone when its acceptance checks pass. Record any scope or budget decision before starting the next phase.
 
-**Next sprint** — Sprint 6 starts with live batch download recovery and in-app SHA-256 comparison on the protected web Preview and Android. Use the [test record](TELEGRAM_TEST.md) to capture outstanding live checks for the current features.
+**Current sprint** — Sprint 6 begins with live batch download recovery and in-app SHA-256 comparison on the protected web Preview and Android. The [Sprint 6 checklist](TELEGRAM_TEST.md#sprint-6-live-verification) identifies the test files, expected hashes, and evidence to record.
