@@ -59,6 +59,8 @@ In **Local library → Albums**, open an album and use **New child album** to bu
 
 Use **Select files** to download up to 100 MiB of attachments from the current chat. Choose **Download ZIP** for one archive or **Download originals** to save each file separately. On Android, choose **Save to Downloads** for the archive or each original file.
 
+If a batch stops, keep the download dialog open and choose **Resume download** after pausing or **Retry download** after an interruption. Limitless keeps completed files and starts the interrupted file again. **Cancel download** clears those copies.
+
 When you stage an upload, Limitless flags a possible duplicate if a loaded file in the selected chat has the same name and size. To look for older matches, load more messages first.
 
 Use **Organization backup → Export backup** to save a versioned JSON file containing the connected account’s album assignments, their parent albums, favorites, tags, and subgroup links. Sign in with the same Telegram account to choose and restore it. Restore adds missing records and keeps existing organization. The backup covers organization metadata. Telegram holds the files, and device-only imports need their own copies. Use **Check indexed files in this chat** to see whether any linked attachments are unavailable in Telegram.

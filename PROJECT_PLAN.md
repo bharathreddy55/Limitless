@@ -62,6 +62,12 @@ Download up to 100 MiB of selected attachments from the current Telegram chat as
 
 The release check is to download files with the same name, confirm that the archive contains both under distinct names, and compare extracted bytes with their originals. Repeat with **Download originals** and verify that both files can be saved separately with their original contents. Verify that an unavailable file or a cancelled download leaves nothing to save. Repeat saving on Android.
 
+### Batch download recovery
+
+Paused or interrupted batches keep completed files in the open dialog for the signed-in account. Retrying downloads the remaining files. Closing the dialog or cancelling releases the retained copies. The same 100 MiB combined limit applies and no additional service is required.
+
+The release check is to interrupt the second of three files in each format, then verify that retry keeps the first file and completes the selection. Check that cancelling clears the retained data and reopening starts a fresh download.
+
 ## Shared core and mobile behavior
 
 - Share file models, library screens, search, folders, tags, and export/import across platforms. Keep file picking, download destinations, share actions, and session storage behind platform-specific interfaces. [Capacitor setup](https://capacitorjs.com/docs/getting-started)

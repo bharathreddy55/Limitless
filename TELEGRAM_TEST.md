@@ -200,12 +200,22 @@ Mocked browser tests saved a three-file ZIP and verified its entries and exact c
 
 **Live ZIP download passed by owner report.** The project owner confirmed that the ZIP download worked. The platform was unspecified.
 
-Mocked browser tests saved two same-name originals separately and verified their original names and exact bytes. The simulated Android flow saved individual originals and verified that a second save could start when the current one finished. Live testing of the separate-file option is pending.
+Mocked browser tests saved two same-name originals separately and verified their original names and exact bytes. The simulated Android flow saved individual originals and verified that a second save could start when the current one finished.
+
+**Live separate-file downloads passed by owner report.** The project owner confirmed that downloading originals separately worked. The platform was unspecified.
 
 1. Select several attachments in a linked subgroup, including two with the same name. Choose **Download ZIP** and save the result. Extract it, confirm that both same-name files are present under distinct names, and compare the extracted bytes with the originals.
 2. Cancel while fetching an attachment. Verify that the dialog closes and that no ZIP is offered. Repeat after deleting a disposable selected attachment in Telegram and check that Limitless identifies the missing file.
 3. Select files totaling more than 100 MiB. Check that Limitless explains the limit. On Android, repeat a small download and check the ZIP in **Downloads/Limitless**.
 4. Select **Download originals** using the same files. Save the files separately and compare each one's filename and contents with its original. Repeat using **Save to Downloads** on Android.
+
+### Recover an interrupted batch download
+
+Mocked browser tests confirmed that a ZIP retry and an originals resume reused the completed first file. The interrupted file restarted, the saved contents matched the originals, and cancelling caused a fresh batch to fetch the first file again. Live recovery testing is pending.
+
+1. Select three files. Start **Download ZIP** and interrupt the connection on the second file. Check that Limitless reports one retained file. Restore the connection, choose **Retry download**, and verify the ZIP contains all three originals.
+2. Repeat using **Download originals**. Use **Pause download** on the second file and choose **Resume download**. Save the completed files and compare their bytes.
+3. Pause another batch partway through and choose **Cancel download**. Reopen the download and verify that it starts with the first file.
 
 ## Run the Phase 2 mobile test lab
 
