@@ -3,9 +3,11 @@ import { MemoryStorage, MtTimeoutError, MtUnsupportedError, TelegramClient, User
 export type TelegramEnvironment = 'test' | 'production'
 
 export class TelegramError extends Error {}
+class InvalidTelegramSession extends TelegramError {}
 
 export function isExpiredTelegramSession(error: unknown) {
-  return tl.RpcError.is(error) && (error.code === 401 || ['AUTH_KEY_DUPLICATED', 'SESSION_REVOKED', 'AUTH_KEY_UNREGISTERED', 'SESSION_EXPIRED'].includes(error.text))
+  return error instanceof InvalidTelegramSession || (tl.RpcError.is(error) &&
+    (error.code === 401 || ['AUTH_KEY_DUPLICATED', 'SESSION_REVOKED', 'AUTH_KEY_UNREGISTERED', 'SESSION_EXPIRED'].includes(error.text)))
 }
 
 function normalizePhone(input: string) {
@@ -115,6 +117,7 @@ export function createConnection(environment: TelegramEnvironment, apiId: number
       if (accountId === undefined) throw new TelegramError('Sign in to your Telegram account first.')
       return accountId
     },
+    get authorized() { return accountId !== undefined },
 
     async resume(session: string) {
       await client.importSession(session)
@@ -126,7 +129,7 @@ export function createConnection(environment: TelegramEnvironment, apiId: number
       await client.disconnect()
       await client.connect()
       const user = await client.getMe()
-      if (user.id !== accountId) throw new TelegramError('Telegram reconnected as a different account.')
+      if (user.id !== accountId) throw new InvalidTelegramSession('Telegram reconnected as a different account.')
     },
 
     async close(signOut: boolean) {

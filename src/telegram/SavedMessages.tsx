@@ -143,7 +143,9 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     try {
       await work()
     } catch (reason) {
-      setError(rpcFailure(reason, fallback))
+      const client = session.current
+      if (client?.authorized && isExpiredTelegramSession(reason)) await clearExpiredSession(client)
+      else setError(rpcFailure(reason, fallback))
     } finally {
       pending.current = false
       setBusy('')
@@ -216,8 +218,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
   function forgetSavedSession() {
     void run('Removing the saved sign-in…', 'Android could not remove the saved sign-in.', async () => {
-      await androidDevice.clearSession()
-      setDevice({ configured: true, savedSession: false })
+      await clearSavedSignIn()
       setNotice('The saved sign-in was removed from this device.')
     })
   }
@@ -235,8 +236,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       } catch (error) {
         await client.close(false).catch(() => {})
         if (isExpiredTelegramSession(error)) {
-          await androidDevice.clearSession()
-          setDevice({ configured: true, savedSession: false })
+          await clearSavedSignIn()
           throw new TelegramError('The saved Telegram session expired. Sign in with your phone number.')
         }
         throw error
@@ -264,10 +264,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     })
   }
 
-  function signOut() {
-    const client = session.current
-    if (!client || pending.current) return
-    const wasConnected = connected
+  function resetWorkspace() {
     session.current = null
     setConnected(false)
     setChallenge(undefined)
@@ -286,15 +283,39 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     setSearch('')
     setFilter('all')
     setTagFilter('')
+  }
+
+  async function clearSavedSignIn() {
+    await androidDevice.clearSession()
+    setDevice({ configured: true, savedSession: false })
+  }
+
+  async function clearExpiredSession(client: SavedSession) {
+    resetWorkspace()
+    try {
+      if (isAndroidApp) await clearSavedSignIn()
+      setError('This Telegram session ended. Sign in again to continue.')
+    } catch {
+      setDevice({ configured: true, savedSession: true })
+      setError('This Telegram session ended. Use Forget saved sign-in to clear it from Android.')
+    } finally {
+      await client.close(false).catch(() => {})
+    }
+  }
+
+  function signOut() {
+    const client = session.current
+    if (!client || pending.current) return
+    const wasConnected = connected
+    resetWorkspace()
     void run(wasConnected ? 'Signing out…' : 'Closing sign-in…', 'The local session was cleared. Telegram did not confirm sign-out.', async () => {
       if (isAndroidApp && wasConnected) {
         try {
-          await androidDevice.clearSession()
+          await clearSavedSignIn()
         } catch {
           await client.close(true).catch(() => {})
           throw new TelegramError('Android could not clear its saved sign-in. Use Forget saved sign-in to retry.')
         }
-        setDevice({ configured: true, savedSession: false })
       }
       await client.close(wasConnected)
       if (wasConnected) setNotice('Telegram confirmed sign-out. The local session was cleared.')

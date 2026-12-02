@@ -239,12 +239,31 @@ Use one disposable subgroup you control. The local test kit contains three gener
 
 | Live check | Desktop web | Android |
 | --- | --- | --- |
+| Three-file upload | Passed in GROUP 1 by owner report. | Pending |
 | File review edits and large upload pause and resume | Pending | Pending |
-| ZIP and separate-file batch recovery and cancellation | Pending | Pending |
+| ZIP and separate-file batch pause and resume | Passed by owner report. Both paused at file 2 of 3, showed 1 of 3 files retained, and resumed. The owner saved the ZIP and all three originals. | Pending |
+| Batch cancellation and fresh restart | Pending | Pending |
+| Independent SHA-256 for saved originals | A passed by owner report. Saved and original copies both measured 65,536 bytes and matched SHA-256 `436d4d2110dac086cf3370b77b8b704431a0f35c3a8bd40f74adf4ab02176d77`. B and C are pending. | Pending |
 | In-app checksum match and mismatch, and single-download recovery | Pending | Pending |
 | Linked-chat pagination, retry, and refresh after Telegram changes | Pending | Pending |
 
 Record the build or URL, browser or Android device and WebView, retained count or byte count, and expected and actual hashes where relevant. Record which action triggered recovery and whether the final chat showed one copy.
+
+## Sprint 7 account safety
+
+Mocked browser tests passed for rejected codes, two-step sign-in, account isolation, rejection of a different account’s backup, and active-session cleanup on desktop web and simulated Android. Refreshing a revoked session or reconnecting as a different account cleared the workspace. A network timeout left the workspace signed in. Android’s saved sign-in was absent after revocation and relaunch.
+
+The configuration endpoint passed local checks with synthetic settings for HTTPS Preview host scope, cross-origin rejection, the no-store response, and rejection of production hosts. The configured local API hash was absent from the current tracked files and static web output. Authorized Preview clients receive the application configuration at runtime. The signed Android APK contains the session cleanup update. Its SHA-256 is `018afe176005f4bf628cafc981269ee9c8b10edff687b06cac00e648d67e07ce`.
+
+Live Sprint 7 verification is pending.
+
+1. On the protected web Preview and Android, sign in with a Telegram account you control that uses two-step verification. Confirm that a rejected code leaves the sign-in flow available and that the correct code and password open the intended account.
+2. With an attachment, tag, and subgroup in account A, create an organization backup. Sign out and sign in with a different account you control in the same app profile. Verify that account A’s attachments, tags, and linked chats are absent, and that Limitless rejects the account A backup before showing a restore preview.
+3. On the first account, use another authorized Telegram client to end the specific Limitless session from Telegram’s active sessions screen. In Limitless, select **Refresh** or **Reconnect**. Verify that Limitless closes the workspace and returns to sign-in. On Android, reopen the app and confirm there is no **Resume saved sign-in** option. [Telegram session errors](https://core.telegram.org/api/errors)
+4. Reconnect normally after a temporary network failure. Verify that the workspace remains available and that a transient error does not clear the saved sign-in.
+5. Choose **No album** for a disposable Telegram file and verify the source message still exists. Change a disposable source file in Telegram and refresh its subgroup in Limitless.
+
+Record the platform, app build, and outcome for each check. Keep Telegram codes, passwords, credentials, and session data out of screenshots and test records.
 
 ## Run the Phase 2 mobile test lab
 

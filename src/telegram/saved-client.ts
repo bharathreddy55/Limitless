@@ -190,6 +190,7 @@ export async function createSavedSession() {
     submitCode: connection.submitCode,
     submitPassword: connection.submitPassword,
     get accountId() { return connection.accountId },
+    get authorized() { return connection.authorized },
     close: connection.close,
     reconnect: connection.reconnect,
     resume: connection.resume,
