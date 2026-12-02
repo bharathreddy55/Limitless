@@ -23,11 +23,15 @@ type Job = {
   file: File
   transfer: StagedUpload
   state: 'ready' | 'sending' | 'paused' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
-  progress: number
 }
+type UploadQueue = { jobs: Job[]; index: number; progress: number }
 type EncryptedUpload = { file: File; id: UploadId }
 
 const pausedUpload = new DOMException('Upload paused', 'AbortError')
+const uploadStateLabel: Record<Job['state'], string> = {
+  ready: 'Waiting', sending: 'Sending', paused: 'Paused', failed: 'Retry needed',
+  cancelled: 'Cancelled', confirmed: 'Confirmed', uncertain: 'Check in Telegram',
+}
 
 const deliveries = { app: 'your signed-in Telegram app', sms: 'SMS', call: 'a phone call', email: 'email' }
 const rpcFailure = (reason: unknown, fallback: string) => describeFailure(reason, fallback, 'production')
@@ -62,7 +66,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const [groups, setGroups] = useState<TelegramSubgroup[]>([])
   const [sourceId, setSourceId] = useState('')
   const [offset, setOffset] = useState<HistoryOffset>()
-  const [job, setJob] = useState<Job>()
+  const [queue, setQueue] = useState<UploadQueue>()
   const [selection, setSelection] = useState<string>()
   const [batch, setBatch] = useState<Set<string>>()
   const [backup, setBackup] = useState<TelegramIndexData>()
@@ -78,6 +82,9 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const sourcePeer = source?.state === 'archived' ? source.peer : null
   const sourceDescription = source?.state === 'archived' ? source.title : 'your Telegram account'
   const defaultFolderId = source?.albumId ?? null
+  const job = queue?.jobs[queue.index]
+
+  useEffect(() => () => sendAbort.current?.abort(), [])
 
   useEffect(() => {
     if (!isAndroidApp) return
@@ -238,7 +245,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     setBatch(undefined)
     setBackup(undefined)
     setEncryptedUpload(undefined)
-    setJob(undefined)
+    setQueue(undefined)
     setSearch('')
     setFilter('all')
     setTagFilter('')
@@ -269,7 +276,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
   function changeSource(id: string) {
     const client = session.current
-    if (!client || job || id === sourceId) return
+    if (!client || queue || id === sourceId) return
     const next = groups.find((group) => group.id === id)
     if (id && next?.state !== 'archived') return
     void run('Opening Telegram chat…', 'Could not open this Telegram chat.', async () => {
@@ -445,57 +452,87 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     })
   }
 
-  function stageFile(file: File | undefined) {
+  function stageFiles(selectedFiles: FileList | null) {
     const client = session.current
-    if (!file || !client || pending.current || job) return
+    if (!selectedFiles?.length || !client || pending.current || queue) return
     setError('')
     setNotice('')
-    if (file.size === 0) {
-      setError('Choose a file that contains data.')
-      return
+    const nonempty = Array.from(selectedFiles).filter((file) => file.size > 0)
+    if (nonempty.length !== selectedFiles.length) {
+      setError(nonempty.length ? 'Empty files were excluded. Review the files before sending.' : 'Choose a file that contains data.')
     }
-    setJob({ file, transfer: client.createUpload(file, newUploadId(), sourcePeer), state: 'ready', progress: 0 })
+    if (nonempty.length) {
+      const jobs = nonempty.map((file): Job => ({
+        file, transfer: client.createUpload(file, newUploadId(), sourcePeer), state: 'ready',
+      }))
+      setQueue({ jobs, index: 0, progress: 0 })
+    }
   }
 
-  function sendFile() {
-    const client = session.current
-    if (!client || !job || !['ready', 'paused', 'failed', 'cancelled'].includes(job.state) || pending.current) return
+  function sendFiles(startIndex: number) {
+    if (!session.current || !queue || !queue.jobs[startIndex] || pending.current) return
     const controller = new AbortController()
     sendAbort.current = controller
-    setJob({ ...job, state: 'sending', progress: Math.floor(100 * job.transfer.uploaded / job.file.size) })
+    const jobs = [...queue.jobs]
     void run(`Sending to ${sourceName}…`, 'Could not send the file. Retry the same transfer after checking your connection.', async () => {
       try {
-        const file = await job.transfer.run(controller.signal, (sent, total) => {
-          if (!controller.signal.aborted && total > 0) {
-            setJob((current) => current && { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) })
+        for (let index = startIndex; index < jobs.length; index++) {
+          const item = jobs[index]
+          function update(state: Job['state'], progress = 0) {
+            jobs[index] = { ...item, state }
+            setQueue({ jobs: [...jobs], index, progress })
           }
-        })
-        setFiles((current) => mergeFiles(current, [file]))
-        setSearch('')
-        setFilter('all')
-        setTagFilter('')
-        setJob({ ...job, state: 'confirmed', progress: 100 })
-        setNotice(`Telegram confirmed ${file.name} in ${sourceName} (#${file.messageId}).`)
-      } catch (reason) {
-        if (isDuplicateUpload(reason)) {
-          setJob({ ...job, state: 'uncertain' })
-          setNotice('Telegram has already seen this upload ID. Refresh the current chat to check for the file.')
-        } else if (controller.signal.aborted) {
-          if (controller.signal.reason === pausedUpload) {
-            setJob({ ...job, state: 'paused' })
-            setNotice('Upload paused. You can resume this transfer.')
-          } else {
-            job.transfer.reset()
-            setJob({ ...job, state: 'cancelled', progress: 0 })
-            setNotice('Transfer cancelled locally. Retry this transfer to reuse its upload ID.')
+          update('sending', Math.floor(100 * item.transfer.uploaded / item.file.size))
+          try {
+            controller.signal.throwIfAborted()
+            const file = await item.transfer.run(controller.signal, (sent, total) => {
+              if (controller.signal.aborted || total <= 0) return
+              setQueue((current) => current?.index === index && current.jobs[index].state === 'sending'
+                ? { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) } : current)
+            })
+            setFiles((current) => mergeFiles(current, [file]))
+            update('confirmed', 100)
+            setSearch('')
+            setFilter('all')
+            setTagFilter('')
+            if (jobs.length === 1) setNotice(`Telegram confirmed ${file.name} in ${sourceName} (#${file.messageId}).`)
+          } catch (reason) {
+            if (isDuplicateUpload(reason)) {
+              update('uncertain')
+              setNotice('Telegram has already seen this upload ID. Refresh the current chat to check for the file.')
+            } else if (controller.signal.aborted) {
+              if (controller.signal.reason === pausedUpload) {
+                update('paused')
+                setNotice('Upload paused. You can resume this transfer.')
+              } else {
+                item.transfer.reset()
+                update('cancelled')
+                setNotice('Transfer cancelled locally. Retry this transfer to reuse its upload ID.')
+              }
+            } else {
+              update('failed')
+              throw reason
+            }
+            return
           }
-        } else {
-          setJob({ ...job, state: 'failed' })
-          throw reason
+        }
+        if (jobs.length > 1) {
+          const confirmed = jobs.filter((item) => item.state === 'confirmed').length
+          setNotice(`Telegram confirmed ${confirmed} of ${jobs.length} files in ${sourceName}.${confirmed < jobs.length ? ' Refresh the current chat to check the remaining files.' : ''}`)
         }
       } finally {
         sendAbort.current = null
       }
+    })
+  }
+
+  function hasPossibleDuplicate(jobs: Job[]) {
+    const seen = new Set(files.map((file) => `${file.name}:${file.bytes}`))
+    return jobs.some(({ file }) => {
+      const key = `${file.name}:${file.size}`
+      if (seen.has(key)) return true
+      seen.add(key)
+      return false
     })
   }
 
@@ -511,7 +548,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
   const items = files.map((file) => ({ ...file, folderId: defaultFolderId, ...byId.get(file.id) }))
   const selected = items.find((file) => file.id === selection)
-  const possibleDuplicate = job?.state === 'ready' && files.some((file) => file.name === job.file.name && file.bytes === job.file.size)
+  const multipleUploads = (queue?.jobs.length ?? 0) > 1
+  const possibleDuplicate = job?.state === 'ready' && queue && hasPossibleDuplicate(queue.jobs)
   const tags = [...new Set([...items.flatMap((file) => file.tags ?? []), ...(tagFilter ? [tagFilter] : [])])].sort()
   const term = search.trim().toLocaleLowerCase()
   const visible = items.filter((file) => file.name.toLocaleLowerCase().includes(term) &&
@@ -595,7 +633,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
         onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
       {archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
         <label htmlFor="telegram-chat">Telegram chat</label>
-        <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(job)} onChange={(event) => changeSource(event.currentTarget.value)}>
+        <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
           <option value="">Saved Messages</option>
           {folders.map((folder) => {
             const archived = archivedByAlbum.get(folder.id)
@@ -607,32 +645,44 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       </div>}
       <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
         <div>
-          <h2>{job?.file.name ?? 'Send a file'}</h2>
-          <p>{job ? formatSize(job.file.size) + (job.state === 'sending' && job.progress === 100 ? ' · Waiting for Telegram to confirm' : '')
-            : `Choose a file to send to ${sourceName}.`}</p>
-          {possibleDuplicate && <p role="status">Possible duplicate. A loaded file in this chat has the same name and size.</p>}
+          <h2>{job?.file.name ?? 'Send files'}</h2>
+          <p>{job ? formatSize(job.file.size) + (job.state === 'sending' && queue?.progress === 100 ? ' · Waiting for Telegram to confirm' : '')
+            : `Choose files to send to ${sourceName}.`}</p>
+          {possibleDuplicate && <p role="status">{multipleUploads
+            ? 'Possible duplicates. Some files share a name and size with another selected file or a loaded file in this chat.'
+            : 'Possible duplicate. A loaded file in this chat has the same name and size.'}</p>}
         </div>
-        <input ref={picker} type="file" hidden onChange={(event) => {
-          stageFile(event.currentTarget.files?.[0])
+        <input ref={picker} type="file" multiple hidden onChange={(event) => {
+          stageFiles(event.currentTarget.files)
           event.currentTarget.value = ''
         }} />
-        {!job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose file</button>
+        {!queue || !job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose files</button>
           : job.state === 'sending' ? <div className="saved-progress">
-            <progress aria-label="Upload progress" max={100} value={job.progress} />
+            <progress aria-label="Upload progress" max={100} value={queue.progress} />
             {job.transfer.uploaded > 0 && job.transfer.uploaded < job.file.size &&
               <button className="button" onClick={() => sendAbort.current?.abort(pausedUpload)}>Pause upload</button>}
             <button className="button" onClick={() => sendAbort.current?.abort()}>Cancel upload</button>
           </div> : <div className="saved-actions">
-            {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy)} onClick={sendFile}>
-              {possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
+            {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy)} onClick={() => sendFiles(queue.index)}>
+              {multipleUploads ? `Send ${queue.jobs.length} files${possibleDuplicate ? ' anyway' : ''} to` : possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
             </button>}
-            {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy)} onClick={sendFile}>
+            {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy)} onClick={() => sendFiles(queue.index)}>
               {job.transfer.uploaded ? 'Resume upload' : 'Retry same transfer'}
             </button>}
+            {job.state === 'uncertain' && queue.index + 1 < queue.jobs.length &&
+              <button className="button primary" disabled={Boolean(busy)} onClick={() => sendFiles(queue.index + 1)}>Continue with remaining files</button>}
             <button className="button" disabled={Boolean(busy)} onClick={() => {
-              setJob(undefined); setError(''); setNotice('')
+              setQueue(undefined); setError(''); setNotice('')
             }}>{job.state === 'confirmed' ? 'Done' : 'Dismiss'}</button>
           </div>}
+        {multipleUploads && queue && <details className="saved-upload-queue">
+          <summary>{queue.jobs.filter((item) => item.state === 'confirmed').length} of {queue.jobs.length} files confirmed</summary>
+          <ol>
+            {queue.jobs.map((item, index) => <li key={index}>
+              {item.file.name} · {formatSize(item.file.size)} · {uploadStateLabel[item.state]}
+            </li>)}
+          </ol>
+        </details>}
       </section>
 
       <div className="saved-tools">

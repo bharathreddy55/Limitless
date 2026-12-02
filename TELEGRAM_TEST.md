@@ -104,7 +104,7 @@ The debug APK uses package `app.limitless.mobile`. Use the [Android build instru
 A local browser test with a simulated Android bridge passed for setup import, resuming a saved sign-in after reload, passing matching file bytes to the save and share actions, and clearing the session on sign-out. The native Android project compiled and assembled the debug APK.
 
 1. Install the APK, import the setup file with the Android file picker, and sign in to Telegram with a phone number and code. Confirm the Telegram workspace opens.
-2. Use **Choose file** to select a disposable file from Android Files. Upload to the intended chat. Download it in Limitless, choose **Save to Downloads**, and compare its SHA-256 with the original. Open **Share** and verify that the intended file can be read by the selected app.
+2. Use **Choose files** to select a disposable file from Android Files. Upload to the intended chat. Download it in Limitless, choose **Save to Downloads**, and compare its SHA-256 with the original. Open **Share** and verify that the intended file can be read by the selected app.
 3. Close and reopen Limitless. Choose **Resume saved sign-in** and verify the same library opens. Interrupt a disposable transfer and retry it. Check that it appears once in Telegram.
 4. Export an organization backup to Downloads, then choose that file in Limitless and verify the restore preview. Sign out, reopen Limitless, and confirm the app asks for the phone number and code again.
 5. Check the sign-in and file actions with TalkBack. Install an updated APK while keeping the app data and confirm the organization and saved sign-in are available.
@@ -157,6 +157,14 @@ Mocked browser tests verified both displayed hashes against independently comput
 1. Open a Telegram file and choose **Download**. Keep the file details open after the download completes.
 2. Open **Verify download** and choose the original file. Verify that both SHA-256 values are displayed and match.
 3. Choose a different local file of the same size and verify that the checksums differ. Close and reopen the file details and check that the previous result is cleared.
+
+## Phase 8 multi-file uploads
+
+Mocked browser testing confirmed that one batch stayed in its selected subgroup, stopped at the failed file, retried with that file's original send ID, and finished with one copy of each file. The queue also handled an unconfirmed send without retrying it after Telegram reported a duplicate ID. The simulated Android flow sent two selected files to Saved Messages. Live testing is pending.
+
+1. Select a subgroup and choose three disposable files using **Choose files**. Open the upload list and confirm all three names and the chat above the upload panel.
+2. Select **Send 3 files** for that chat. Interrupt the second upload. Verify that the first file shows as confirmed and the third is waiting.
+3. Restore the connection and select **Resume upload** or **Retry same transfer**. Verify that all three files appear once in the chosen Telegram chat. Repeat selection and uploading with the Android file picker.
 
 ## Run the Phase 2 mobile test lab
 
