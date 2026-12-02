@@ -1,4 +1,5 @@
 import { InputMedia } from '@mtcute/web'
+import { sha256 } from '../checksum'
 import { createConnection, TelegramError as LabError, type TelegramEnvironment } from '../telegram/connection'
 export { describeFailure, type TelegramEnvironment } from '../telegram/connection'
 import { confirmPilotUpload, pilotFileSize, readPilotRecord, reservePilotUpload } from './pilot-record'
@@ -11,17 +12,12 @@ export type SampleSize = typeof sampleSizes[number]
 export type HistoryOffset = { id: number; date: number }
 export type TestFile = { id: number; name: string }
 export type Upload = TestFile & { bytes: number; sha256: string }
-async function checksum(data: ArrayBuffer) {
-  const digest = await crypto.subtle.digest('SHA-256', data)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
 async function generateFile(size: SampleSize, prefix: string) {
   const bytes = new Uint8Array(size)
   for (let position = 0; position < bytes.length; position += 65536) {
     crypto.getRandomValues(bytes.subarray(position, position + 65536))
   }
-  return { bytes, sha256: await checksum(bytes.buffer), name: `${prefix}${crypto.randomUUID()}.bin` }
+  return { bytes, sha256: await sha256(bytes.buffer), name: `${prefix}${crypto.randomUUID()}.bin` }
 }
 
 export function createSession(environment: TelegramEnvironment, apiId: number, apiHash: string) {
@@ -30,7 +26,7 @@ export function createSession(environment: TelegramEnvironment, apiId: number, a
   const testMode = environment === 'test'
 
   function accountProof(name: string) {
-    return checksum(new TextEncoder().encode(`${connection.accountId}:${name}`).buffer)
+    return sha256(new TextEncoder().encode(`${connection.accountId}:${name}`).buffer)
   }
 
   async function sendGenerated(file: Awaited<ReturnType<typeof generateFile>>) {
@@ -53,7 +49,7 @@ export function createSession(environment: TelegramEnvironment, apiId: number, a
   async function verifyDownload(upload: Upload) {
     const document = await requireDocument(upload)
     const downloaded = await client.downloadAsBuffer(document, testMode ? undefined : { abortSignal: AbortSignal.timeout(30000) })
-    const actual = await checksum(Uint8Array.from(downloaded).buffer)
+    const actual = await sha256(Uint8Array.from(downloaded).buffer)
     if (actual !== upload.sha256) throw new LabError('The downloaded checksum differs from the original.')
     return actual
   }

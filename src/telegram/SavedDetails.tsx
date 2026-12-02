@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, FileImage, FolderInput } from 'lucide-react'
 import { DeviceFileActions, FileBadge, Modal, useObjectUrl } from '../components'
 import { isAndroidApp } from '../android-device'
+import { sha256 } from '../checksum'
 import { displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
 import { describeFailure } from './connection'
 import { downloadLimit, previewLimit, type ResumableDownload, type SavedFile, type SavedSession } from './saved-client'
@@ -31,6 +32,53 @@ export function SavedThumbnail({ file, session }: { file: SavedFile; session: Sa
     {url && !failed ? <img src={url} alt="" loading="lazy" onError={() => setFailed(true)} />
       : <FileImage size={28} aria-hidden="true" />}
   </span>
+}
+
+function DownloadVerification({ content }: { content: Blob }) {
+  const [comparison, setComparison] = useState<{ name: string; original: string; downloaded: string }>()
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState('')
+
+  async function compare(original: File) {
+    setComparison(undefined)
+    setError('')
+    if (original.size > downloadLimit) {
+      setError('Choose an original file no larger than 100 MiB.')
+      return
+    }
+
+    setChecking(true)
+    try {
+      const originalHash = await sha256(await original.arrayBuffer())
+      const downloadedHash = await sha256(await content.arrayBuffer())
+      setComparison({ name: original.name, original: originalHash, downloaded: downloadedHash })
+    } catch {
+      setError('Could not calculate both checksums. Choose the original file again.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  return <details className="saved-checksum">
+    <summary>Verify download</summary>
+    <p className="file-meta">Choose the original file to compare SHA-256 on this device.</p>
+    <div className="saved-actions">
+      <label className="button saved-file-input">Choose original file
+        <input className="sr-only" type="file" disabled={checking} onChange={(event) => {
+          const original = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (original) void compare(original)
+        }} />
+      </label>
+      {checking && <span className="file-meta" role="status">Calculating SHA-256…</span>}
+    </div>
+    {error && <p className="error" role="alert">{error}</p>}
+    {comparison && <div className="saved-checksum-result">
+      <strong role="status">{comparison.original === comparison.downloaded ? 'SHA-256 checksums match.' : 'SHA-256 checksums differ.'}</strong>
+      <p className="file-meta">Original SHA-256 ({comparison.name}) <code>{comparison.original}</code></p>
+      <p className="file-meta">Downloaded SHA-256 <code>{comparison.downloaded}</code></p>
+    </div>}
+  </details>
 }
 
 export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onClose, organizing, organizeError }: {
@@ -152,6 +200,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
             <Download size={17} /> {retainedBytes > 0 && !active ? 'Resume download' : 'Download'}
           </button>}
       </div>
+      {blob && !active && <DownloadVerification content={blob} />}
       {(file.bytes ?? 0) > downloadLimit && <p className="file-meta">This file is larger than 100 MiB. Download it in Telegram.</p>}
     </div>
   </Modal>

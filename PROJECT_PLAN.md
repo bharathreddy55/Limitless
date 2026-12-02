@@ -38,6 +38,12 @@ For files over 10 MiB and up to 100 MiB, an active upload tracks acknowledged Te
 
 The release check is to interrupt a large upload, retry without resending acknowledged parts, and verify that Telegram receives one file with the original SHA-256. Also check that an expired staging session can restart with the same send ID used for retry protection.
 
+## Phase 8 download verification
+
+Compare a retrieved Telegram file with an original selected from the device. Both SHA-256 hashes are calculated locally, and only someone using the open file details on the device can see the result. Closing the details clears the comparison. No new service or recurring cost is required.
+
+The release check is to compare a downloaded file against its original and against a same-size file with different bytes. Verify the match, mismatch, and that reopening the details clears the previous comparison. Repeat on the protected web Preview and Android.
+
 ## Shared core and mobile behavior
 
 - Share file models, library screens, search, folders, tags, and export/import across platforms. Keep file picking, download destinations, share actions, and session storage behind platform-specific interfaces. [Capacitor setup](https://capacitorjs.com/docs/getting-started)
@@ -68,4 +74,4 @@ The release check is to interrupt a large upload, retry without resending acknow
 3. Demonstrate the user workflow and record the checks performed, defects, and known limits in the pull request. For Telegram or storage changes, include a failure or recovery case.
 4. Close the milestone when its acceptance checks pass. Record any scope or budget decision before starting the next phase.
 
-**Current milestone** — [Phase 8 resumable uploads](TELEGRAM_TEST.md#phase-8-resumable-uploads) passed mocked tests and await live Telegram verification. The owner reported completing the [live download resume test](TELEGRAM_TEST.md#phase-8-resumable-downloads), and its checksum is unverified. [Phase 8 live encrypted backup and restore](TELEGRAM_TEST.md#phase-8-encrypted-organization-backup) passed from the protected web Preview to Android, including rejection of a wrong passphrase. [Phase 7 live beta checks](TELEGRAM_TEST.md#phase-7-private-web-beta) passed on the protected Preview for Telegram sign-in, same-account backup restore, a SHA-256-verified subgroup file transfer, and sign-out. The Phase 5 Android debug app passed [real-phone testing](TELEGRAM_TEST.md#phase-5-android-app), and [Phase 4 live index recovery](TELEGRAM_TEST.md#phase-4-organization-and-recovery) passed for same-account restore without duplicates.
+**Current milestone** — [Phase 8 download verification](TELEGRAM_TEST.md#phase-8-download-verification) is the next live check. The owner reported that [Phase 8 live upload recovery](TELEGRAM_TEST.md#phase-8-resumable-uploads) passed and that the [live download resume test](TELEGRAM_TEST.md#phase-8-resumable-downloads) was completed. Both checksums remain independently unverified. [Phase 8 live encrypted backup and restore](TELEGRAM_TEST.md#phase-8-encrypted-organization-backup) passed from the protected web Preview to Android, including rejection of a wrong passphrase. [Phase 7 live beta checks](TELEGRAM_TEST.md#phase-7-private-web-beta) passed on the protected Preview for Telegram sign-in, same-account backup restore, a SHA-256-verified subgroup file transfer, and sign-out. The Phase 5 Android debug app passed [real-phone testing](TELEGRAM_TEST.md#phase-5-android-app), and [Phase 4 live index recovery](TELEGRAM_TEST.md#phase-4-organization-and-recovery) passed for same-account restore without duplicates.

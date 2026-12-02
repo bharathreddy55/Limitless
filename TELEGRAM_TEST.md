@@ -142,11 +142,21 @@ Mocked browser tests passed for pause and timeout recovery from a nonzero offset
 
 ## Phase 8 resumable uploads
 
-Mocked browser tests passed for pause and resume without resending acknowledged parts, an exact match with the original downloaded bytes, and restart after staging expiry with the original send ID. Live Telegram verification is pending on the protected Preview and Android.
+Mocked browser tests passed for pause and resume without resending acknowledged parts, an exact match with the original downloaded bytes, and restart after staging expiry with the original send ID.
+
+**Live upload recovery passed by owner report.** On December 2, 2026, the project owner confirmed the 32 MiB live upload check was successful. The platform was unspecified and the downloaded copy was unavailable for independent SHA-256 verification.
 
 1. Choose a disposable file over 10 MiB and up to 100 MiB. Start uploading to Saved Messages or an existing subgroup. Pause once **Pause upload** is available.
 2. Select **Resume upload**. Confirm the upload continues from its retained progress and that Telegram receives one message in the intended destination. Download the file and compare its SHA-256 with the original.
 3. If Telegram expires the staged parts, confirm Limitless prompts for a retry from the beginning and the destination receives only one final message.
+
+## Phase 8 download verification
+
+Mocked browser tests verified both displayed hashes against independently computed SHA-256 values. The comparison accepted matching bytes, detected a one-byte difference in a same-size file, and cleared the result when the file details reopened. A simulated Android bridge also passed the matching-file check. Live verification is pending.
+
+1. Open a Telegram file and choose **Download**. Keep the file details open after the download completes.
+2. Open **Verify download** and choose the original file. Verify that both SHA-256 values are displayed and match.
+3. Choose a different local file of the same size and verify that the checksums differ. Close and reopen the file details and check that the previous result is cleared.
 
 ## Run the Phase 2 mobile test lab
 

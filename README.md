@@ -37,6 +37,8 @@ Album and favorite changes are saved in this browser for the connected account. 
 
 If a download is interrupted after receiving complete chunks, keep the file details open and choose **Resume download**. Use **Pause download** to stop and keep the received bytes, or **Cancel download** to discard them. Closing the details discards partial data. Before resuming, Limitless confirms that Telegram still has the same attachment.
 
+After downloading, open **Verify download** in the file details and choose your original file. Limitless compares both SHA-256 checksums on your device and shows whether they match.
+
 For uploads over 10 MiB and up to 100 MiB, **Pause upload** preserves the parts Telegram acknowledged while the job stays open. Choose **Resume upload** to continue after pausing or losing the connection. If Telegram no longer has the staged parts, Limitless asks you to retry from the beginning.
 
 ### Use private Telegram chats for subgroups
