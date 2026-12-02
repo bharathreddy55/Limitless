@@ -57,7 +57,7 @@ See the [connected workspace checklist](TELEGRAM_TEST.md#phase-3-connected-works
 
 In **Local library → Albums**, open an album and use **New child album** to build a nested structure. In the connected workspace, open a file to assign an album or edit its tags. Use the album, favorite, and tag filters to narrow the files currently loaded from the selected chat. **Select files** lets you apply an album, favorite, or tags to several files at once.
 
-Use **Select files → Download ZIP** to download up to 100 MiB of selected attachments from the current chat. When the archive is ready, choose **Save ZIP** on the web or **Save to Downloads** on Android.
+Use **Select files** to download up to 100 MiB of attachments from the current chat. Choose **Download ZIP** for one archive or **Download originals** to save each file separately. On Android, choose **Save to Downloads** for the archive or each original file.
 
 When you stage an upload, Limitless flags a possible duplicate if a loaded file in the selected chat has the same name and size. To look for older matches, load more messages first.
 

@@ -58,9 +58,9 @@ The release check is to find equally named files in two subgroups, find an older
 
 ## Phase 8 multi-file downloads
 
-Download selected files from the current Telegram chat as one ZIP. The signed-in account retrieves each attachment, and the device creates an archive from up to 100 MiB of file contents. The archive stays in the open download dialog until saved or closed. The user controls saved copies on their device. No additional service or recurring cost is required.
+Download up to 100 MiB of selected attachments from the current Telegram chat as one ZIP or as separate original files. The signed-in account retrieves each attachment. The device prepares the selected format and holds the downloads while the dialog is open. The user controls saved copies on their device. No additional service or recurring cost is required.
 
-The release check is to download files with the same name, confirm that the archive contains both under distinct names, and compare extracted bytes with their originals. Verify that an unavailable file or a cancelled download leaves no saveable archive. Repeat saving on Android.
+The release check is to download files with the same name, confirm that the archive contains both under distinct names, and compare extracted bytes with their originals. Repeat with **Download originals** and verify that both files can be saved separately with their original contents. Verify that an unavailable file or a cancelled download leaves nothing to save. Repeat saving on Android.
 
 ## Shared core and mobile behavior
 

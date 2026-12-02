@@ -196,11 +196,16 @@ Mocked browser tests found same-name files in distinct linked chats, excluded an
 
 ## Phase 8 multi-file downloads
 
-Mocked browser tests saved a three-file ZIP and verified its entries and exact contents with an independent extractor. Duplicate names became distinct entries. Oversized selections, missing files, and cancelled downloads produced no saveable archive. The simulated Android bridge received the completed ZIP with its filename and MIME type. Live verification is pending.
+Mocked browser tests saved a three-file ZIP and verified its entries and exact contents with an independent extractor. Duplicate names became distinct entries. Oversized selections, missing files, and cancelled downloads produced no saveable archive. The simulated Android bridge received the completed ZIP with its filename and MIME type.
+
+**Live ZIP download passed by owner report.** The project owner confirmed that the ZIP download worked. The platform was unspecified.
+
+Mocked browser tests saved two same-name originals separately and verified their original names and exact bytes. The simulated Android flow saved individual originals and verified that a second save could start when the current one finished. Live testing of the separate-file option is pending.
 
 1. Select several attachments in a linked subgroup, including two with the same name. Choose **Download ZIP** and save the result. Extract it, confirm that both same-name files are present under distinct names, and compare the extracted bytes with the originals.
 2. Cancel while fetching an attachment. Verify that the dialog closes and that no ZIP is offered. Repeat after deleting a disposable selected attachment in Telegram and check that Limitless identifies the missing file.
 3. Select files totaling more than 100 MiB. Check that Limitless explains the limit. On Android, repeat a small download and check the ZIP in **Downloads/Limitless**.
+4. Select **Download originals** using the same files. Save the files separately and compare each one's filename and contents with its original. Repeat using **Save to Downloads** on Android.
 
 ## Run the Phase 2 mobile test lab
 

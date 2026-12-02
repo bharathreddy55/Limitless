@@ -1,5 +1,5 @@
-import { TelegramError } from './connection'
-import { downloadLimit, type SavedFile, type SavedSession } from './saved-client'
+import type { DownloadedFile } from './batch-files'
+import type { SavedFile } from './saved-client'
 
 function entryName(file: SavedFile, used: Set<string>) {
   // Keep every entry at the archive root and give it a usable Windows filename.
@@ -18,23 +18,14 @@ function entryName(file: SavedFile, used: Set<string>) {
   return candidate
 }
 
-export async function createTelegramZip(session: SavedSession, files: SavedFile[], signal: AbortSignal,
-  onFile: (index: number) => void) {
-  const knownSize = files.reduce((sum, file) => sum + (file.bytes ?? 0), 0)
-  if (knownSize > downloadLimit) throw new TelegramError('A ZIP download supports up to 100 MiB of files combined. Select fewer files.')
-
+export async function createTelegramZip(downloads: AsyncIterable<DownloadedFile>, signal: AbortSignal) {
   const { BlobReader, BlobWriter, ZipWriter } = await import('@zip.js/zip.js')
   signal.throwIfAborted()
   const archive = new ZipWriter(new BlobWriter('application/zip'), { level: 0, useWebWorkers: false })
   const names = new Set<string>()
-  let remaining = downloadLimit
   try {
-    for (const [index, file] of files.entries()) {
-      signal.throwIfAborted()
-      onFile(index)
-      const content = await session.download(file, remaining, signal)
+    for await (const { file, content } of downloads) {
       await archive.add(entryName(file, names), new BlobReader(content), { signal })
-      remaining -= content.size
     }
   } catch (error) {
     // Close the writer to release its resources. An incomplete archive is discarded.

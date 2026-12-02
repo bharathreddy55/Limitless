@@ -39,9 +39,15 @@ function encodeChunk(bytes: Uint8Array) {
   return btoa(binary)
 }
 
+let exportingFile = false
+
 export async function exportAndroidFile(file: Blob, name: string, action: 'save' | 'share') {
-  const { key } = await androidDevice.beginFile({ name, mime: file.type, size: String(file.size) })
+  if (exportingFile) throw new Error('Finish saving or sharing the current file first.')
+  exportingFile = true
+  let key: string | undefined
   try {
+    const transfer = await androidDevice.beginFile({ name, mime: file.type, size: String(file.size) })
+    key = transfer.key
     const chunkBytes = 256 * 1024
     for (let start = 0; start < file.size; start += chunkBytes) {
       const bytes = new Uint8Array(await file.slice(start, start + chunkBytes).arrayBuffer())
@@ -54,6 +60,7 @@ export async function exportAndroidFile(file: Blob, name: string, action: 'save'
     const result = await androidDevice.saveFile({ key })
     return result.saved ? `Saved to ${result.location}.` : 'Save cancelled.'
   } finally {
-    await androidDevice.discardFile({ key }).catch(() => {})
+    if (key !== undefined) await androidDevice.discardFile({ key }).catch(() => {})
+    exportingFile = false
   }
 }
