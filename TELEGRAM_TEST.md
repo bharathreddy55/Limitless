@@ -168,6 +168,14 @@ Mocked browser testing confirmed that one batch stayed in its selected subgroup,
 2. Select **Send 3 files** for that chat. Interrupt the second upload. Verify that the first file shows as confirmed and the third is waiting.
 3. Restore the connection and select **Resume upload** or **Retry same transfer**. Verify that all three files appear once in the chosen Telegram chat. Repeat selection and uploading with the Android file picker.
 
+### Rename files during upload review
+
+Mocked browser tests verified edited names for a single resumable upload and a batch. The resumed download matched the original bytes. The batch retained the renamed file's send ID on retry and applied a new name to a file still waiting in the queue. A simulated Android upload sent a PNG under its edited name. Live verification is pending.
+
+1. Select a disposable image and document together. Edit both filenames during review, keeping the intended extensions. Confirm that an empty name or a name containing a slash prevents sending.
+2. Send the files, then confirm the edited filenames in the selected Telegram chat. Download each file and compare it with the original. Repeat for a single file on Android.
+3. Pause and resume a renamed large file. Verify that it keeps the edited name and arrives once.
+
 ## Phase 8 linked-chat file search
 
 Mocked browser tests found same-name files in distinct linked chats, excluded an unrelated chat, located an older result, and recovered from a timed-out history request. Opening results preserved their source links and albums, and the download matched the selected chat's file. The simulated Android flow found and opened a Saved Messages result.
