@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import type { TelegramIndexData } from '../storage'
 
 type EncryptedBackupProps = {
@@ -88,11 +88,12 @@ export function IndexBackup({ draft, busy, onExport, onChoose, onRestore, onCanc
   </details>
 }
 
-export function BatchActions({ count, hasVisibleFiles, paths, busy, onAll, onDone, onMove, onFavorite, onTag }: {
+export function BatchActions({ count, hasVisibleFiles, paths, busy, download, onAll, onDone, onMove, onFavorite, onTag }: {
   count: number
   hasVisibleFiles: boolean
   paths: ReadonlyMap<string, string>
   busy: boolean
+  download: ReactNode
   onAll: () => void
   onDone: () => void
   onMove: (folderId: string | null) => void
@@ -104,6 +105,7 @@ export function BatchActions({ count, hasVisibleFiles, paths, busy, onAll, onDon
       <strong>{count} selected</strong>
       <button className="button" disabled={!hasVisibleFiles || busy} onClick={onAll}>Select all shown</button>
       <button className="button" disabled={count === 0 || busy} onClick={onFavorite}>Favorite selected</button>
+      {download}
       <button className="button" disabled={busy} onClick={onDone}>Exit selection</button>
     </div>
     <form className="saved-inline-form" onSubmit={(event) => {

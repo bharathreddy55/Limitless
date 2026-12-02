@@ -289,7 +289,7 @@ export async function createSavedSession() {
       }
     },
 
-    async download(file: SavedFile, limit: number, signal: AbortSignal, onProgress: (received: number, total: number) => void) {
+    async download(file: SavedFile, limit: number, signal: AbortSignal, onProgress?: (received: number, total: number) => void) {
       const current = await currentFile(file, signal)
       if (!current) throw new TelegramError('This file is no longer available in the Telegram chat. Refresh the list.')
       if (current.bytes !== undefined && current.bytes > limit) {

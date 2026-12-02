@@ -9,6 +9,7 @@ import { addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTeleg
 import { describeFailure, isExpiredTelegramSession, TelegramError } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
+import { BatchDownload } from './BatchDownload'
 import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
@@ -774,7 +775,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
         </select></label>}
         {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
       </div>
-      {batch && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
+      {batch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
+        download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
         onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
         onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
         onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}

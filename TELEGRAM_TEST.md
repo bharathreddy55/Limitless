@@ -194,6 +194,14 @@ Mocked browser tests found same-name files in distinct linked chats, excluded an
 3. Open each match. Check the file’s album and Telegram link, then download to verify that each result points to the correct file. Close the file details to return to the same search.
 4. Interrupt connectivity during a search. Restore the connection and choose **Continue search** to scan the remaining pages. Repeat the filename search on Android.
 
+## Phase 8 multi-file downloads
+
+Mocked browser tests saved a three-file ZIP and verified its entries and exact contents with an independent extractor. Duplicate names became distinct entries. Oversized selections, missing files, and cancelled downloads produced no saveable archive. The simulated Android bridge received the completed ZIP with its filename and MIME type. Live verification is pending.
+
+1. Select several attachments in a linked subgroup, including two with the same name. Choose **Download ZIP** and save the result. Extract it, confirm that both same-name files are present under distinct names, and compare the extracted bytes with the originals.
+2. Cancel while fetching an attachment. Verify that the dialog closes and that no ZIP is offered. Repeat after deleting a disposable selected attachment in Telegram and check that Limitless identifies the missing file.
+3. Select files totaling more than 100 MiB. Check that Limitless explains the limit. On Android, repeat a small download and check the ZIP in **Downloads/Limitless**.
+
 ## Run the Phase 2 mobile test lab
 
 Build the dedicated test bundle from the repo. It uses the same lab as desktop and keeps its sessions in memory. Capacitor loads the bundle from its local app origin, and the lab checks for a secure cryptography context before showing credential fields. The regular web build stays separate.

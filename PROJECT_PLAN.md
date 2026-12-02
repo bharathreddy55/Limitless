@@ -56,6 +56,12 @@ Search filenames across the signed-in account’s Saved Messages and linked priv
 
 The release check is to find equally named files in two subgroups, find an older result on the next pass, and open each result with the correct source and album. Verify that a failed page can be retried and that searches exclude unrelated chats. Repeat on Android.
 
+## Phase 8 multi-file downloads
+
+Download selected files from the current Telegram chat as one ZIP. The signed-in account retrieves each attachment, and the device creates an archive from up to 100 MiB of file contents. The archive stays in the open download dialog until saved or closed. The user controls saved copies on their device. No additional service or recurring cost is required.
+
+The release check is to download files with the same name, confirm that the archive contains both under distinct names, and compare extracted bytes with their originals. Verify that an unavailable file or a cancelled download leaves no saveable archive. Repeat saving on Android.
+
 ## Shared core and mobile behavior
 
 - Share file models, library screens, search, folders, tags, and export/import across platforms. Keep file picking, download destinations, share actions, and session storage behind platform-specific interfaces. [Capacitor setup](https://capacitorjs.com/docs/getting-started)

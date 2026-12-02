@@ -15,6 +15,7 @@
   "dependencies": {
     "@capacitor/core": "^8.6.2",
     "@mtcute/web": "^0.32.8",
+    "@zip.js/zip.js": "2.25.1",
     "libphonenumber-js": "^1.13.17",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
