@@ -21,6 +21,7 @@ type Challenge =
   | { kind: 'code'; delivery: 'app' | 'sms' | 'call' | 'email' }
   | { kind: 'password' }
 type Job = {
+  id: UploadId
   file: File
   name: string
   transfer?: StagedUpload
@@ -488,18 +489,28 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
 
   function stageFiles(selectedFiles: FileList | null) {
-    const client = session.current
-    if (!selectedFiles?.length || !client || pending.current || queue) return
+    if (!selectedFiles?.length || !session.current || pending.current || (queue && job?.state !== 'ready')) return
     setError('')
     setNotice('')
     const nonempty = Array.from(selectedFiles).filter((file) => file.size > 0)
     if (nonempty.length !== selectedFiles.length) {
-      setError(nonempty.length ? 'Empty files were excluded. Review the files before sending.' : 'Choose a file that contains data.')
+      setError(nonempty.length || queue ? 'Empty files were excluded. Review the files before sending.' : 'Choose a file that contains data.')
     }
     if (nonempty.length) {
-      const jobs = nonempty.map((file): Job => ({ file, name: file.name, state: 'ready' }))
-      setQueue({ jobs, index: 0, progress: 0, source: sourcePeer })
+      const jobs = nonempty.map((file): Job => ({ id: newUploadId(), file, name: file.name, state: 'ready' }))
+      setQueue((current) => current
+        ? { ...current, jobs: [...current.jobs, ...jobs] }
+        : { jobs, index: 0, progress: 0, source: sourcePeer })
     }
+  }
+
+  function removeUpload(id: UploadId) {
+    if (pending.current) return
+    setQueue((current) => {
+      if (current?.jobs[current.index]?.state !== 'ready') return current
+      const jobs = current.jobs.filter((item) => item.id !== id)
+      return jobs.length ? { ...current, jobs } : undefined
+    })
   }
 
   function renameUpload(index: number, name: string) {
@@ -527,7 +538,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
           const name = uploadName(item)
           const transfer = item.transfer ?? client.createUpload(
             item.file.name === name ? item.file : new File([item.file], name, { type: item.file.type, lastModified: item.file.lastModified }),
-            newUploadId(), source,
+            item.id, source,
           )
           function update(state: Job['state'], progress = 0) {
             jobs[index] = { ...item, name, transfer, state }
@@ -724,6 +735,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
             {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
               {multipleUploads ? `Send ${queue.jobs.length} files${possibleDuplicate ? ' anyway' : ''} to` : possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
             </button>}
+            {job.state === 'ready' && <button className="button" disabled={Boolean(busy)} onClick={() => picker.current?.click()}>Add more files</button>}
             {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
               {uploaded ? 'Resume upload' : 'Retry same transfer'}
             </button>}
@@ -736,9 +748,13 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
         {multipleUploads && queue && <details className="saved-upload-queue" open={job?.state === 'ready'}>
           <summary>{queue.jobs.filter((item) => item.state === 'confirmed').length} of {queue.jobs.length} files confirmed</summary>
           <ol>
-            {queue.jobs.map((item, index) => <li key={index}>
-              {item.state === 'ready' && <UploadFilename job={item} label={`Filename for ${item.file.name}`}
-                disabled={Boolean(busy)} onChange={(name) => renameUpload(index, name)} />}
+            {queue.jobs.map((item, index) => <li key={`${item.id.low}:${item.id.high}`}>
+              {item.state === 'ready' && <div className="saved-upload-row">
+                <UploadFilename job={item} label={`Filename for ${item.file.name}`}
+                  disabled={Boolean(busy)} onChange={(name) => renameUpload(index, name)} />
+                {job?.state === 'ready' && <button className="button" disabled={Boolean(busy)}
+                  aria-label={`Remove ${uploadName(item) || item.file.name} from upload`} onClick={() => removeUpload(item.id)}>Remove</button>}
+              </div>}
               {item.state === 'ready' ? '' : `${item.name} · `}{formatSize(item.file.size)} · {uploadStateLabel[item.state]}
             </li>)}
           </ol>

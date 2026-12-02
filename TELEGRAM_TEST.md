@@ -176,6 +176,13 @@ Mocked browser tests verified edited names for a single resumable upload and a b
 2. Send the files, then confirm the edited filenames in the selected Telegram chat. Download each file and compare it with the original. Repeat for a single file on Android.
 3. Pause and resume a renamed large file. Verify that it keeps the edited name and arrives once.
 
+### Edit the upload selection
+
+Mocked browser tests verified that files could be added to a single selection or batch, that removing files preserved the remaining names and chat, and that excluded files were never sent. Live verification is pending.
+
+1. Select a file and edit its name. Choose **Add more files** and pick two more. Verify that the first name and the destination chat are preserved.
+2. Choose **Remove** beside one of the files. Send the remaining files and verify that only those files appear in the selected Telegram chat.
+
 ## Phase 8 linked-chat file search
 
 Mocked browser tests found same-name files in distinct linked chats, excluded an unrelated chat, located an older result, and recovered from a timed-out history request. Opening results preserved their source links and albums, and the download matched the selected chat's file. The simulated Android flow found and opened a Saved Messages result.
