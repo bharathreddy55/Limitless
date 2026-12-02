@@ -80,3 +80,19 @@ Publish the beta from a preview branch in the Limitless Vercel project with **Ve
 Set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` as sensitive Preview variables, scoped to the beta branch, and redeploy after changing them. Enable Vercel's system environment variables so the sign-in configuration endpoint can verify that it is running on a generated HTTPS preview hostname. The endpoint denies production and custom domains and prevents caching. An invited browser receives the Telegram application configuration at sign-in and connects directly to Telegram for verification and file transfers.
 
 Browser organization is tied to the site address. Export an **Organization backup** from your previous Limitless address and restore it after signing in to the same Telegram account on the beta. See the [private beta checklist](TELEGRAM_TEST.md#phase-7-private-web-beta).
+
+#### Verify a private web release
+
+Run the release checks from a clean checkout with Node.js 24. GitHub Actions runs the same build and tests on the beta branch and on `main`.
+
+```sh
+npm ci
+npx --no-install playwright install chromium
+npm run verify:web
+```
+
+The checks build the production bundle, validate the Preview configuration handler with synthetic values, and run the desktop and narrow-screen sign-in smoke test against a local server. An installed Chromium browser can be used by setting `LIMITLESS_TEST_CHROMIUM` to its executable path. [Playwright CI setup](https://playwright.dev/docs/ci)
+
+1. Record the commit and the ready Vercel Preview deployment. Open the branch Preview in a fresh browser without deployment access and confirm the page and configuration route require Vercel sign-in. [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
+2. With approved Preview access, have a tester sign in to Telegram, open a subgroup, transfer a disposable file, verify it, restore organization, and sign out. Note the build and any steps the tester needed help with.
+3. If a released change needs to be rolled back, build and verify the last known-good commit in a separate checkout. After reviewing the rollback, revert the relevant change and push normally to the protected beta branch. Verify that the branch URL serves the corrected commit, then repeat the access and authorized smoke checks.

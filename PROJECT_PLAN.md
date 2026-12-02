@@ -140,4 +140,4 @@ The release check is to interrupt the second of three files in each format, then
 3. Demonstrate the user workflow and record the checks performed, defects, and known limits in the pull request. For Telegram or storage changes, include a failure or recovery case.
 4. Close the milestone when its acceptance checks pass. Record any scope or budget decision before starting the next phase.
 
-**Current sprint** — Sprint 7 account safety and product clarity has started. Sprint 6 recorded desktop web passes for the three-file upload, batch pause and resume in both download formats, and an independent checksum for file A. The remaining checks carry forward in the [Sprint 6 checklist](TELEGRAM_TEST.md#sprint-6-live-verification).
+**Current sprint** — Sprint 8 private web release preparation has started. The [web release checklist](TELEGRAM_TEST.md#sprint-8-private-web-release) tracks the build, protection, tester workflow, and rollback evidence. Open [Sprint 6 transfer checks](TELEGRAM_TEST.md#sprint-6-live-verification) and [Sprint 7 account safety checks](TELEGRAM_TEST.md#sprint-7-account-safety) carry forward.

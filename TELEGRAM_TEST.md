@@ -265,6 +265,16 @@ Live Sprint 7 verification is pending.
 
 Record the platform, app build, and outcome for each check. Keep Telegram codes, passwords, credentials, and session data out of screenshots and test records.
 
+## Sprint 8 private web release
+
+The clean-install build and three automated checks passed locally. They covered the synthetic Preview configuration contract, static build exclusions, and the Chromium sign-in screen at desktop and narrow widths. The previous beta revision `91ae0c9` also built from an isolated checkout and passed the browser smoke test during a local rollback rehearsal.
+
+An unauthenticated request to the protected Preview page and to `/__limitless/telegram-config` each returned HTTP 302 to Vercel sign-in. [Protected web Preview](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/)
+
+The [web release instructions](README.md#verify-a-private-web-release) cover a clean build, automated configuration and browser smoke checks, invited-user acceptance, and reverting a faulty change on the protected beta branch.
+
+The invited tester’s live sign-in, transfer, checksum confirmation, restore, and sign-out for this release candidate are pending.
+
 ## Run the Phase 2 mobile test lab
 
 Build the dedicated test bundle from the repo. It uses the same lab as desktop and keeps its sessions in memory. Capacitor loads the bundle from its local app origin, and the lab checks for a secure cryptography context before showing credential fields. The regular web build stays separate.
