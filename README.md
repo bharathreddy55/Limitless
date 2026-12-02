@@ -47,6 +47,8 @@ While signed in to Telegram in Limitless, open **Telegram subgroups**, select an
 
 Use the **Telegram chat** menu to browse or upload to a subgroup. In Telegram, open **Archived Chats** and find the group by title to manage its files. If you change the group’s files in Telegram, refresh the subgroup in Limitless. You can also use **Open in Telegram** in a subgroup file’s details. The album-to-chat links are stored in the current browser profile for your Telegram account.
 
+Use **Search linked chats** to find filenames in Saved Messages and all linked subgroups. Each result shows its Telegram chat. If you need earlier files, select **Search older pages** and open any result for download or organization.
+
 If setup stops partway through, use the action next to the subgroup. **Set up chat** retries a rejected creation or completes an older draft. **Find created chat** checks the original title and description when Telegram’s confirmation was interrupted. **Archive chat** retries archiving a chat already created.
 
 See the [connected workspace checklist](TELEGRAM_TEST.md#phase-3-connected-workspace) for live verification.

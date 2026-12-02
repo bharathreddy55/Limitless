@@ -121,12 +121,14 @@ export async function createSavedSession() {
     return { chatId: chat.id, channelId: peer.channelId }
   }
 
-  async function inputPeer(source: TelegramChatAddress | null): Promise<'self' | tl.RawInputPeerChannel> {
+  async function inputPeer(source: TelegramChatAddress | null, signal?: AbortSignal): Promise<'self' | tl.RawInputPeerChannel> {
+    signal?.throwIfAborted()
     if (!source) return 'self'
     const cached = groupPeers.get(source.chatId)
     if (cached) return cached
     // Access hashes belong to the current Telegram sign-in. Resolve the saved ID again after a new sign-in.
     for await (const { peer: chat } of client.iterDialogs({ archived: 'keep' })) {
+      signal?.throwIfAborted()
       if (chat.type !== 'chat' || chat.raw._ !== 'channel' || chat.raw.id !== source.channelId) continue
       const peer = privateGroupPeer(chat)
       if (!peer || chat.id !== source.chatId) break
@@ -231,9 +233,12 @@ export async function createSavedSession() {
       return downloadWithin(media, 'application/octet-stream', encryptedIndexSizeLimit, AbortSignal.timeout(120000), 30000)
     },
 
-    async page(offset?: HistoryOffset, source: TelegramChatAddress | null = null) {
+    async page(offset?: HistoryOffset, source: TelegramChatAddress | null = null, signal?: AbortSignal) {
       const account = connection.accountId
-      const page = await client.getHistory(await inputPeer(source), { limit: PAGE_SIZE, offset })
+      const peer = await inputPeer(source, signal)
+      signal?.throwIfAborted()
+      const page = await client.getHistory(peer, { limit: PAGE_SIZE, offset })
+      signal?.throwIfAborted()
       const files = page.flatMap((message) => {
         if (!source && isEncryptedIndexMessage(account, message)) return []
         const file = savedFile(account, message, source)

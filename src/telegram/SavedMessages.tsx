@@ -9,6 +9,7 @@ import { addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTeleg
 import { describeFailure, isExpiredTelegramSession, TelegramError } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
+import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
 import { setUpSubgroup } from './subgroups'
@@ -68,6 +69,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const [offset, setOffset] = useState<HistoryOffset>()
   const [queue, setQueue] = useState<UploadQueue>()
   const [selection, setSelection] = useState<string>()
+  const [linkedSearch, setLinkedSearch] = useState(false)
+  const [linkedSelection, setLinkedSelection] = useState<LinkedSearchMatch>()
   const [batch, setBatch] = useState<Set<string>>()
   const [backup, setBackup] = useState<TelegramIndexData>()
   const [encryptedUpload, setEncryptedUpload] = useState<EncryptedUpload>()
@@ -242,6 +245,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     setSourceId('')
     setOffset(undefined)
     setSelection(undefined)
+    setLinkedSearch(false)
+    setLinkedSelection(undefined)
     setBatch(undefined)
     setBackup(undefined)
     setEncryptedUpload(undefined)
@@ -340,10 +345,10 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     })
   }
 
-  function organize(ids: string[], change: (record: TelegramMetadata) => TelegramMetadata) {
+  function organize(ids: string[], change: (record: TelegramMetadata) => TelegramMetadata, folderId = defaultFolderId) {
     if (!ids.length) return
     void run('Saving in Limitless…', 'Could not save these organization changes.', async () => {
-      const records = await updateTelegramMetadata(ids, defaultFolderId, change)
+      const records = await updateTelegramMetadata(ids, folderId, change)
       const updated = new Set(records.map((record) => record.id))
       setMetadata((previous) => [...previous.filter((item) => !updated.has(item.id)), ...records])
       if (batch) setNotice(`Updated ${records.length} selected files.`)
@@ -547,7 +552,10 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     else archivedByAlbum.set(group.albumId, [group])
   }
   const items = files.map((file) => ({ ...file, folderId: defaultFolderId, ...byId.get(file.id) }))
-  const selected = items.find((file) => file.id === selection)
+  const selected = linkedSelection
+    ? { ...linkedSelection.file, folderId: linkedSelection.chat.albumId, ...byId.get(linkedSelection.file.id) }
+    : items.find((file) => file.id === selection)
+  const selectedDefaultFolder = linkedSelection ? linkedSelection.chat.albumId : defaultFolderId
   const multipleUploads = (queue?.jobs.length ?? 0) > 1
   const possibleDuplicate = job?.state === 'ready' && queue && hasPossibleDuplicate(queue.jobs)
   const tags = [...new Set([...items.flatMap((file) => file.tags ?? []), ...(tagFilter ? [tagFilter] : [])])].sort()
@@ -687,6 +695,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
       <div className="saved-tools">
         <input type="search" placeholder="Search loaded files" aria-label={`Search ${sourceName}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
+        <button className="button" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}>Search linked chats</button>
         <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
           <option value="all">All files</option><option value="favorites">Favorites</option>
           {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
@@ -716,9 +725,11 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     </>}
 
-    {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={sourceName}
-      organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setError('') }}
-      onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }))}
-      onTags={(input) => organize([selected.id], (record) => ({ ...record, tags: parseTags(input) }))} />}
+    {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
+      onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
+    {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
+      organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setLinkedSelection(undefined); setError('') }}
+      onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }), selectedDefaultFolder)}
+      onTags={(input) => organize([selected.id], (record) => ({ ...record, tags: parseTags(input) }), selectedDefaultFolder)} />}
   </main>
 }

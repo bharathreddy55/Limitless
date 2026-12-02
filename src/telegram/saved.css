@@ -44,6 +44,8 @@
 .saved-tools input { width: min(100%, 25rem); background: var(--surface); }
 .saved-tools label { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .88rem; }
 .saved-tools select { max-width: 14rem; background: var(--surface); }
+.saved-search-results { display: grid; gap: .45rem; list-style: none; padding: 0; margin: 0; }
+.saved-search-result { width: 100%; display: grid; text-align: start; justify-items: start; gap: .2rem; overflow-wrap: anywhere; }
 .saved-documents, .saved-load { margin-top: 1.1rem; }
 .saved-feedback { margin: 0 0 1rem; overflow-wrap: anywhere; }
 .saved-thumb { position: absolute; display: grid; place-items: center; inset: 0; }

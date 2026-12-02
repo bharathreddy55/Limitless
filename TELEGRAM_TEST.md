@@ -160,11 +160,22 @@ Mocked browser tests verified both displayed hashes against independently comput
 
 ## Phase 8 multi-file uploads
 
-Mocked browser testing confirmed that one batch stayed in its selected subgroup, stopped at the failed file, retried with that file's original send ID, and finished with one copy of each file. The queue also handled an unconfirmed send without retrying it after Telegram reported a duplicate ID. The simulated Android flow sent two selected files to Saved Messages. Live testing is pending.
+Mocked browser testing confirmed that one batch stayed in its selected subgroup, stopped at the failed file, retried with that file's original send ID, and finished with one copy of each file. The queue also handled an unconfirmed send after Telegram reported a duplicate ID. The simulated Android flow sent two selected files to Saved Messages.
+
+**Live multi-file uploads passed by owner report.** The project owner confirmed completing the live test successfully. The platform was unspecified.
 
 1. Select a subgroup and choose three disposable files using **Choose files**. Open the upload list and confirm all three names and the chat above the upload panel.
 2. Select **Send 3 files** for that chat. Interrupt the second upload. Verify that the first file shows as confirmed and the third is waiting.
 3. Restore the connection and select **Resume upload** or **Retry same transfer**. Verify that all three files appear once in the chosen Telegram chat. Repeat selection and uploading with the Android file picker.
+
+## Phase 8 linked-chat file search
+
+Mocked browser tests found same-name files in distinct linked chats, excluded an unrelated chat, located an older result, and recovered from a timed-out history request. Opening results preserved their source links and albums, and the download matched the selected chat's file. The simulated Android flow found and opened a Saved Messages result. Live search testing is pending.
+
+1. Put disposable files with the same filename in two linked subgroups. From Saved Messages, open **Search linked chats**, enter part of the filename, and choose **Search**. Verify that each result shows the correct subgroup.
+2. Choose **Search older pages** to look beyond the most recent page in each chat. Verify that results from earlier pages remain visible.
+3. Open each match. Check the file’s album and Telegram link, then download to verify that each result points to the correct file. Close the file details to return to the same search.
+4. Interrupt connectivity during a search. Restore the connection and choose **Continue search** to scan the remaining pages. Repeat the filename search on Android.
 
 ## Run the Phase 2 mobile test lab
 
