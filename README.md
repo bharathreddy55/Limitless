@@ -25,6 +25,18 @@ Run `npm run android:setup-file` to generate the private setup file from your lo
 
 Pick files with the Android file picker. After downloading a file inside Limitless, use **Save to Downloads** or **Share**. Android 10 and later save to `Downloads/Limitless`. Android 7–9 ask you to choose a save location. To transfer existing subgroup links and organization from the web app, restore your organization backup on Android with the same Telegram account. See the [Android device checklist](TELEGRAM_TEST.md#phase-5-android-app).
 
+#### Build and install the private Android beta
+
+On Windows, use PowerShell 7, Java 21, Android SDK 36, and Android SDK Build-Tools 36.0.0. From a checkout with dependencies installed, run:
+
+```powershell
+pwsh -NoProfile -File scripts/build-android-beta.ps1 -VersionCode 1
+```
+
+The signed APK is `android/app/build/outputs/limitless-beta/limitless-beta-1.apk`. The script keeps the signing key and its Windows-protected password in the current user's local app data. Keep access to that key for future beta APKs and increase the version code for each update. [Android app signing](https://developer.android.com/studio/publish/app-signing)
+
+**Limitless Beta** uses `app.limitless.mobile.beta` and installs alongside the debug app. Export an organization backup from your current build before switching. Open the beta, import your private setup file, sign in to the same Telegram account, and restore organization. To test a beta update, install the higher-version APK over the existing beta and check the saved sign-in, subgroup links, and organization. [Sprint 9 device checklist](TELEGRAM_TEST.md#sprint-9-private-android-release)
+
 ### Use Saved Messages in Limitless
 
 For a local checkout, configure the Telegram application once in an untracked `.env.local` file in the project root. Set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` using [Telegram API development tools](https://my.telegram.org/apps), then start or restart the local server. The server provides the configuration to its local browser for the direct Telegram connection.

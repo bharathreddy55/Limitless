@@ -275,6 +275,25 @@ The [web release instructions](README.md#verify-a-private-web-release) cover a c
 
 The invited tester’s live sign-in, transfer, checksum confirmation, restore, and sign-out for this release candidate are pending.
 
+## Sprint 9 private Android release
+
+The [Android beta instructions](README.md#build-and-install-the-private-android-beta) cover building a signed APK and migrating organization from a debug install. The beta uses `app.limitless.mobile.beta`.
+
+Both release APKs built and passed signature and alignment verification. They share the expected package and signing certificate, with version codes 1 and 2. Their manifests label the app **Limitless Beta**, use a beta-specific file provider, and leave app and WebView debugging disabled. The packages contain the local web bundle and exclude the Android setup file and lab entry points.
+
+| APK | SHA-256 |
+| --- | --- |
+| `limitless-beta-1.apk` | `4f317fd969c23d037a5beac15f56b19fa0ec4744a3479daae2c6977af534fa8e` |
+| `limitless-beta-2.apk` | `80a28d52398c060f6d16d92f879a7053c5468f3429041938e20f5939003a5429` |
+
+The signing certificate SHA-256 is `95e69269d813c3be03e5cc545e7d89301cd6f639866f409f562348f976d8f800`.
+
+1. Export an organization backup from the existing debug app. Install **Limitless Beta** version code 1, import the private setup file, sign in with the same Telegram account, and restore the backup. Confirm the debug build still opens separately.
+2. Check the system picker, filenames and batch actions, saving to Downloads, sharing, transfer recovery, and a checksum-verified download. Verify TalkBack navigation, relaunch, backgrounding during a disposable transfer, and storage errors on a test device.
+3. Install **Limitless Beta** version code 2 over version code 1. Reopen the beta and check that saved sign-in and restored subgroup links, album assignments, tags, and favorites are available. Sign out, relaunch, and confirm Android returns to phone-number sign-in.
+
+Record the device, Android and WebView versions, package and version code, and the result of each workflow. Real-device acceptance is pending.
+
 ## Run the Phase 2 mobile test lab
 
 Build the dedicated test bundle from the repo. It uses the same lab as desktop and keeps its sessions in memory. Capacitor loads the bundle from its local app origin, and the lab checks for a secure cryptography context before showing credential fields. The regular web build stays separate.
