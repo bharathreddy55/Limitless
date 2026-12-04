@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
 import { ArrowLeft, FileUp, Images, RefreshCw, Send } from 'lucide-react'
 import { FileList, MediaGallery } from '../Gallery'
-import { androidDevice, exportAndroidFile, importAndroidSetup, isAndroidApp, type AndroidStatus } from '../android-device'
+import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { folderPaths, formatSize, isMedia, type Folder } from '../library'
 import { addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
   updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
@@ -91,7 +91,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const sendAbort = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const [connected, setConnected] = useState(false)
-  const [device, setDevice] = useState<AndroidStatus>()
+  const [device, setDevice] = useState<DeviceStatus>()
   const [country, setCountry] = useState<CountryCode>('IN')
   const [challenge, setChallenge] = useState<Challenge>()
   const [files, setFiles] = useState<SavedFile[]>([])
@@ -122,14 +122,14 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   useEffect(() => () => sendAbort.current?.abort(), [])
 
   useEffect(() => {
-    if (!isAndroidApp) return
+    if (!isNativeApp) return
     let active = true
-    void androidDevice.status().then((status) => {
+    void nativeDevice.status().then((status) => {
       if (active) setDevice(status)
     }).catch(() => {
       if (!active) return
       setDevice({ configured: false, savedSession: false })
-      setError('Android could not read the local setup.')
+      setError(`${deviceName} could not read the local setup.`)
     })
     return () => { active = false }
   }, [])
@@ -163,12 +163,12 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   async function onAuthorized(client: SavedSession) {
     setChallenge(undefined)
     setConnected(true)
-    if (isAndroidApp) {
+    if (isNativeApp) {
       try {
-        await androidDevice.saveSession({ session: await client.exportSession() })
+        await nativeDevice.saveSession({ session: await client.exportSession() })
         setDevice({ configured: true, savedSession: true })
       } catch {
-        setError('Signed in. Android could not save this sign-in for the next launch.')
+        setError(`Signed in. ${deviceName} could not save this sign-in for the next launch.`)
       }
     }
     await Promise.all([
@@ -180,7 +180,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
   function requestCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending.current || session.current || (isAndroidApp && (!device?.configured || device.savedSession))) return
+    if (pending.current || session.current || (isNativeApp && (!device?.configured || device.savedSession))) return
     const number = String(new FormData(event.currentTarget).get('phone') ?? '')
     void run('Requesting a Telegram sign-in code…', 'Could not request the sign-in code.', async () => {
       const phone = parsePhoneNumber(number, { defaultCountry: country, extract: false })
@@ -205,19 +205,19 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
 
   function configureDevice(file: File) {
-    void run('Reading Android setup…', 'Could not import the Android setup file.', async () => {
+    void run(`Reading ${deviceName} setup…`, `Could not import the ${deviceName} setup file.`, async () => {
       try {
-        await importAndroidSetup(file)
+        await importDeviceSetup(file)
       } catch (error) {
-        throw new TelegramError(error instanceof Error ? error.message : 'Could not import the Android setup file.')
+        throw new TelegramError(error instanceof Error ? error.message : `Could not import the ${deviceName} setup file.`)
       }
       setDevice({ configured: true, savedSession: false })
-      setNotice('Android setup saved. Enter your phone number to sign in.')
+      setNotice(`${deviceName} setup saved. Enter your phone number to sign in.`)
     })
   }
 
   function forgetSavedSession() {
-    void run('Removing the saved sign-in…', 'Android could not remove the saved sign-in.', async () => {
+    void run('Removing the saved sign-in…', `${deviceName} could not remove the saved sign-in.`, async () => {
       await clearSavedSignIn()
       setNotice('The saved sign-in was removed from this device.')
     })
@@ -225,7 +225,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
   function resumeSavedSession() {
     void run('Resuming Telegram sign-in…', 'Could not resume sign-in. Check your connection and try again.', async () => {
-      const { session: savedSession } = await androidDevice.readSession()
+      const { session: savedSession } = await nativeDevice.readSession()
       if (!savedSession) {
         setDevice({ configured: true, savedSession: false })
         throw new TelegramError('The saved sign-in is unavailable. Sign in with your phone number.')
@@ -286,18 +286,18 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
 
   async function clearSavedSignIn() {
-    await androidDevice.clearSession()
+    await nativeDevice.clearSession()
     setDevice({ configured: true, savedSession: false })
   }
 
   async function clearExpiredSession(client: SavedSession) {
     resetWorkspace()
     try {
-      if (isAndroidApp) await clearSavedSignIn()
+      if (isNativeApp) await clearSavedSignIn()
       setError('This Telegram session ended. Sign in again to continue.')
     } catch {
       setDevice({ configured: true, savedSession: true })
-      setError('This Telegram session ended. Use Forget saved sign-in to clear it from Android.')
+      setError(`This Telegram session ended. Use Forget saved sign-in to clear it from ${deviceName}.`)
     } finally {
       await client.close(false).catch(() => {})
     }
@@ -309,12 +309,12 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     const wasConnected = connected
     resetWorkspace()
     void run(wasConnected ? 'Signing out…' : 'Closing sign-in…', 'The local session was cleared. Telegram did not confirm sign-out.', async () => {
-      if (isAndroidApp && wasConnected) {
+      if (isNativeApp && wasConnected) {
         try {
           await clearSavedSignIn()
         } catch {
           await client.close(true).catch(() => {})
-          throw new TelegramError('Android could not clear its saved sign-in. Use Forget saved sign-in to retry.')
+          throw new TelegramError(`${deviceName} could not clear its saved sign-in. Use Forget saved sign-in to retry.`)
         }
       }
       await client.close(wasConnected)
@@ -415,8 +415,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       const data = await readTelegramIndex(client.accountId)
       const backup = createIndexBackup(client.accountId, data)
       const name = `limitless-index-${new Date().toISOString().slice(0, 10)}.json`
-      if (isAndroidApp) {
-        setNotice(await exportAndroidFile(backup, name, 'save'))
+      if (isNativeApp) {
+        setNotice(await exportDeviceFile(backup, name, 'save'))
         return
       }
       const url = URL.createObjectURL(backup)
@@ -683,8 +683,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
         : <label>Two-step verification password<input name="answer" type="password" autoComplete="off" required /></label>}
       <div className="saved-actions"><button className="button primary" disabled={Boolean(busy)}>Verify and sign in</button>
         <button className="button" type="button" onClick={signOut} disabled={Boolean(busy)}>Start over</button></div>
-    </form> : isAndroidApp && (!device?.configured || device.savedSession) ? <section className="saved-card saved-auth">
-      {!device ? <p role="status">Checking Android setup…</p> : device.configured && device.savedSession ? <>
+    </form> : isNativeApp && (!device?.configured || device.savedSession) ? <section className="saved-card saved-auth">
+      {!device ? <p role="status">Checking {deviceName} setup…</p> : device.configured && device.savedSession ? <>
         <h2>Continue with your saved sign-in</h2>
         <div className="saved-actions">
           <button className="button primary" disabled={Boolean(busy)} onClick={resumeSavedSession}>Resume saved sign-in</button>
@@ -692,8 +692,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
         </div>
       </> : <>
         <h2>Set up Telegram on this phone</h2>
-        <p>Choose your Limitless Android setup file once. Then sign in with your phone number and Telegram code.</p>
-        <div className="saved-actions"><label className="button saved-file-input">Choose Android setup file
+        <p>Choose your Limitless {deviceName} setup file once. Then sign in with your phone number and Telegram code.</p>
+        <div className="saved-actions"><label className="button saved-file-input">Choose {deviceName} setup file
           <input className="sr-only" type="file" accept="application/json,.json" disabled={Boolean(busy)} onChange={(event) => {
             const file = event.currentTarget.files?.[0]
             event.currentTarget.value = ''

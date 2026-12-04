@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, FileImage, FolderInput } from 'lucide-react'
 import { DeviceFileActions, FileBadge, Modal, useObjectUrl } from '../components'
-import { isAndroidApp } from '../android-device'
+import { isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
 import { displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
 import { describeFailure } from './connection'
@@ -194,7 +194,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
         {file.source && <a className="button" href={`https://t.me/c/${file.source.channelId}/${file.messageId}`}
           target="_blank" rel="noreferrer">Open in Telegram</a>}
         {previewable && !preview && <button className="button" disabled={Boolean(active) || retainedBytes > 0 || (file.bytes ?? 0) > previewLimit} onClick={() => void getFile(true)}>Preview</button>}
-        {isAndroidApp && blob ? <DeviceFileActions content={blob} name={file.name} />
+        {isNativeApp && blob ? <DeviceFileActions content={blob} name={file.name} />
           : url ? <a className="button primary" href={url} download={file.name}><Download size={17} /> Save file</a>
           : <button className="button primary" disabled={Boolean(active) || (file.bytes ?? 0) > downloadLimit} onClick={() => void getFile(false)}>
             <Download size={17} /> {retainedBytes > 0 && !active ? 'Resume download' : 'Download'}

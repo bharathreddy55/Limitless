@@ -1,6 +1,6 @@
 import { InputMedia, Long, Photo, RawDocument, networkMiddlewares, tl, type Chat, type FileLocation, type Message } from '@mtcute/web'
 import { createConnection, TelegramError } from './connection'
-import { androidDevice, isAndroidApp } from '../android-device'
+import { deviceName, nativeDevice, isNativeApp } from '../native-device'
 import type { RemoteDisplayFile } from '../library'
 import type { TelegramChatAddress } from '../storage'
 import { encryptedIndexCaption, encryptedIndexFilename, encryptedIndexSizeLimit } from './encrypted-index'
@@ -81,11 +81,11 @@ function savedFile(accountId: number, message: Message, source: TelegramChatAddr
 }
 
 async function appTelegramConfig(): Promise<{ apiId: number; apiHash: string }> {
-  if (isAndroidApp) {
+  if (isNativeApp) {
     try {
-      return await androidDevice.readConfig()
+      return await nativeDevice.readConfig()
     } catch {
-      throw new TelegramError('Android could not load the Telegram setup. Choose the setup file again.')
+      throw new TelegramError(`${deviceName} could not load the Telegram setup. Choose the setup file again.`)
     }
   }
   const response = await fetch('/__limitless/telegram-config', {

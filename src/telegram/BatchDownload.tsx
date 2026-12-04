@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Archive, Download } from 'lucide-react'
-import { isAndroidApp } from '../android-device'
+import { isNativeApp } from '../native-device'
 import { DeviceFileActions, Modal, useObjectUrl } from '../components'
 import { describeFailure } from './connection'
 import { formatSize } from '../library'
@@ -14,12 +14,12 @@ type Format = 'zip' | 'originals'
 type Result = { format: 'zip'; content: Blob } | { format: 'originals'; files: DownloadedFile[] }
 
 function OriginalFile({ file, content }: DownloadedFile) {
-  const url = useObjectUrl(isAndroidApp ? undefined : content)
+  const url = useObjectUrl(isNativeApp ? undefined : content)
   return <li>
     <strong>{file.name}</strong>
     <p className="file-meta">{formatSize(content.size)} · Message #{file.messageId}</p>
     <div className="saved-actions">
-      {isAndroidApp ? <DeviceFileActions content={content} name={file.name} />
+      {isNativeApp ? <DeviceFileActions content={content} name={file.name} />
         : url && <a className="button" href={url} download={file.name} aria-label={`Save ${file.name}`}>Save file</a>}
     </div>
   </li>
@@ -35,7 +35,7 @@ export function BatchDownload({ files, session, disabled }: { files: SavedFile[]
   const [paused, setPaused] = useState(false)
   const [retained, setRetained] = useState(0)
   const archive = result?.format === 'zip' ? result.content : undefined
-  const url = useObjectUrl(isAndroidApp ? undefined : archive)
+  const url = useObjectUrl(isNativeApp ? undefined : archive)
 
   useEffect(() => () => {
     transfer.current?.abort()
@@ -118,7 +118,7 @@ export function BatchDownload({ files, session, disabled }: { files: SavedFile[]
           }}>
             {paused ? 'Resume download' : 'Retry download'}
           </button>}
-          {archive && (isAndroidApp ? <DeviceFileActions content={archive} name={archiveName} />
+          {archive && (isNativeApp ? <DeviceFileActions content={archive} name={archiveName} />
             : url && <a className="button primary" href={url} download={archiveName}><Download size={16} /> Save ZIP</a>)}
         </div>}
         {result?.format === 'originals' && <>
