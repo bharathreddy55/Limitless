@@ -1,0 +1,66 @@
+# Limitless manual testing
+
+Use Telegram accounts you control or that invited testers have authorized. Work in a disposable subgroup and use generated files. Record the platform, app build or Preview commit, device and OS, browser or WebView version, and result. For transfers, log file sizes, expected and actual SHA-256, and retained progress where applicable. Keep phone numbers, verification codes, setup files, passphrases, and sessions out of screenshots and test records.
+
+## Test builds
+
+- **Web** · Open the [protected beta Preview](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) and record its deployment or commit.
+- **Android** · Install the private Android beta. Use version code 1 for the upgrade baseline and version code 3 for the candidate. [Install and migration steps](README.md#build-and-install-the-private-android-beta)
+- **iOS** · Build and install Limitless from Xcode with your signing team and an iPhone running iOS 17.5 or later. [Build and install steps](README.md#run-the-ios-app)
+- **Transfer fixtures** · Reuse the generated A, B, and C files and the local mismatch copy. The [test record](TELEGRAM_TEST.md#sprint-6-live-verification) contains all four expected hashes and byte counts.
+
+## Sprint 6 · Live transfer and search
+
+Desktop web already passed the upload of A, B, and C to GROUP 1, and both batch download modes paused on file 2, retained file 1, and resumed. All three originals and the ZIP were saved. The independently saved A matched the 65,536-byte original by SHA-256. Desktop web also passed linked-chat search for same-name attachments in separate subgroups.
+
+- [ ] **Desktop web** · Compare the saved originals B and C to the manifest. Extract the saved ZIP and verify the three names and hashes.
+- [ ] **Desktop web and Android** · Use **Verify download** on A with both the matching original and the same-size mismatch copy. Record the match and mismatch results.
+- [ ] **Desktop web and Android** · Rename a staged file, add and remove a file before sending, and verify the resulting order, names, hashes, and one copy of each intended file in Telegram.
+- [ ] **Desktop web and Android** · Pause and resume a tracked upload and a single download of B. Repeat after a network interruption. Confirm the final hash and verify that retry creates no duplicate attachment.
+- [ ] **Android** · Pause both **Download ZIP** and **Download originals** at file 2 of 3. Confirm one completed file is retained, retry, save the outputs, and compare every file to the manifest.
+- [ ] **Desktop web and Android** · Cancel a paused batch and start it again. Confirm it starts from file 1. Check that a network timeout offers a retry and retains completed files.
+- [ ] **Desktop web and Android** · Search older pages of linked chats, interrupt a search and choose **Continue search**, and confirm the correct subgroup labels. On Android, include two attachments with the same name in separate subgroups. Edit or replace a disposable attachment in Telegram and verify the change after refresh.
+- [ ] **Desktop web and Android** · Record supported file sizes and the outcome near the app's 100 MiB transfer limit on the candidate devices.
+
+## Sprint 7 · Account safety
+
+- [ ] **Protected Preview and Android** · Use a rejected code and then a valid code for an authorized account with two-step verification. Confirm the password prompt and successful sign-in.
+- [ ] **Protected Preview and Android** · Sign in with account A, organize a file, and export a backup. In the same app profile, sign out and sign in with account B. Verify A's files, tags, and subgroup links are absent and that A's backup is rejected before a restore preview opens.
+- [ ] **Protected Preview and Android** · End the specific Limitless session from another Telegram client and use **Refresh** or **Reconnect**. Confirm the phone sign-in screen appears. Relaunch Android and confirm the saved sign-in is cleared. Separately, verify a temporary network outage preserves access after reconnect.
+- [ ] **Protected Preview and Android** · Choose **No album** for a file, then verify the source message remains. Edit a disposable source message in Telegram and check refresh.
+
+## Sprint 8 · Private web candidate
+
+- [ ] In a fresh browser without Vercel access, confirm both the Preview and its `/__limitless/telegram-config` route require Vercel sign-in.
+- [ ] With invited Preview access, sign in, create or open a subgroup, upload and verify a disposable file, restore organization, and sign out.
+- [ ] Complete the same flow with keyboard navigation and at a narrow viewport. Check focus visibility and that every action remains reachable.
+- [ ] Before wider private access, record the deployed commit, the last verified rollback commit, and the tester's result. Review the current [Telegram API terms](https://core.telegram.org/api/terms) for the intended access.
+
+## Sprint 9 · Private Android candidate
+
+- [ ] Export a backup from the debug app, then install beta 1 alongside it. Use the same Telegram account and restore subgroup links, album assignments, tags, and favorites.
+- [ ] Upgrade from beta 1 to beta 3 in place. Check saved sign-in and all four restored organization fields, then sign out and confirm the session is cleared after relaunch.
+- [ ] Check the picker, **Save to Downloads**, sharing, TalkBack, backgrounding and relaunch during a disposable transfer, and a low-storage failure on a test device. Confirm recovery and a matching download hash.
+- [ ] Repeat encrypted restore on the candidate. Check that an incorrect passphrase leaves the preview closed and the correct passphrase restores the expected records without duplicates.
+
+## Sprint 10 · iPhone installation and first transfer
+
+- [ ] Install and launch on a real iPhone. Import the private setup from Files once, then sign in with the Telegram code and two-step password if prompted.
+- [ ] Open Saved Messages and a linked subgroup. Choose a disposable 64 KiB file from Files, upload it, download it, and compare its SHA-256 in Limitless and after saving to Files.
+- [ ] Save and share a verified file. Check that cancelling either native sheet returns to Limitless and allows a retry. Reopen the saved copy in Files.
+- [ ] Force-quit and relaunch, then use **Resume saved sign-in**. Sign out and relaunch again to confirm the app requires phone sign-in and retains the setup.
+
+## Sprint 11 · iPhone parity and upgrade
+
+- [ ] Exercise renamed multi-file uploads, ZIP and originals, pause, retry and cancellation, older-page search, and same-name matches in different subgroups.
+- [ ] Restore an encrypted backup created on web or Android. Verify wrong-passphrase rejection, then check subgroup links, album assignments, tags, favorites, and a repeated restore without duplicates.
+- [ ] Verify account isolation and remote session revocation as in Sprint 7. Check VoiceOver, landscape and narrow-screen navigation, low available storage, and recovery after backgrounding.
+- [ ] Increment the build number and install an update with the same bundle identifier and signing team. Verify organization and saved sign-in survive the upgrade.
+
+## Sprint 12 · Release acceptance
+
+- [ ] Record one full sign-in, search, renamed upload, ZIP and original-file download, integrity check, recovery, restore, and sign-out on each intended release channel. The checks above count if they used the same candidate.
+- [ ] Record the exact deployment or build and a verified recovery or rollback path for each channel. For mobile, confirm a backup restores on the reinstated build without losing recent organization.
+- [ ] Review open issues, the [storage and recovery limits](PROJECT_PLAN.md#storage-and-free-tier-limits), and distribution approval before sharing builds with more testers. Store-specific checks apply if that channel is approved.
+
+For each result, record `date | sprint/check | platform and build | pass/fail | evidence or issue`.

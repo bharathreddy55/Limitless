@@ -1,5 +1,7 @@
 # Phase 2 Telegram test lab
 
+See [testingpendind.md](testingpendind.md) for the current manual acceptance checklist across all release sprints. This file preserves the observed results and fixture hashes.
+
 The browser candidate is `@mtcute/web` 0.32.8 (MIT). It supports MTProto over WebSockets and browser cryptography. The test page uses memory-only session storage and connects to Telegram's test network. It checks the server's test-mode flag before signing in. The lab is served by the local development server and is excluded from the production build. [Client documentation](https://mtcute.dev/guide/) · [Telegram test accounts](https://core.telegram.org/api/auth#test-accounts)
 
 ## Run the web test
@@ -27,7 +29,7 @@ The project owner reported a **pass** for the core desktop web and Android workf
 
 The project owner also reported a **pass** for Android network recovery on Telegram's Test Server. After connectivity was restored, the 256 KiB test file appeared in Saved Messages. The downloaded file's SHA-256 matched the original, and reconnecting showed no duplicates.
 
-iOS testing is deferred. Two-step verification, pagination across multiple pages, remote session revocation, and other file sizes remain unrecorded.
+The Phase 2 iOS workflow has no recorded live result. Two-step verification, pagination across multiple pages, remote session revocation, and other file sizes remain unrecorded for this baseline.
 
 ### Production account pilot
 
@@ -285,8 +287,11 @@ Both release APKs built and passed signature and alignment verification. They sh
 | --- | --- |
 | `limitless-beta-1.apk` | `4f317fd969c23d037a5beac15f56b19fa0ec4744a3479daae2c6977af534fa8e` |
 | `limitless-beta-2.apk` | `80a28d52398c060f6d16d92f879a7053c5468f3429041938e20f5939003a5429` |
+| `limitless-beta-3.apk` | `f83eaf14b90ca1f4798f90e377341f23054704874101d3307532ada1dcceb29b` |
 
 The signing certificate SHA-256 is `95e69269d813c3be03e5cc545e7d89301cd6f639866f409f562348f976d8f800`.
+
+Version code 3 was built from application commit `adbb4ff`. The APK passed signature and alignment checks, and the certificate matches the earlier beta builds. Use beta 3 for the [current Android acceptance](testingpendind.md#sprint-9--private-android-candidate).
 
 1. Export an organization backup from the existing debug app. Install **Limitless Beta** version code 1, import the private setup file, sign in with the same Telegram account, and restore the backup. Confirm the debug build still opens separately.
 2. Check the system picker, filenames and batch actions, saving to Downloads, sharing, transfer recovery, and a checksum-verified download. Verify TalkBack navigation, relaunch, backgrounding during a disposable transfer, and storage errors on a test device.

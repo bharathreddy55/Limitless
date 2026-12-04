@@ -1,6 +1,6 @@
 # Limitless
 
-Limitless is a planned file manager for Telegram Saved Messages, with a web app and installable Android and iOS apps. The web app is the first milestone. The mobile apps will share the file manager's core and add device file picking, saving, and sharing.
+Limitless manages files in Telegram Saved Messages and linked private subgroups. The web, Android, and iOS apps share the file manager. The mobile apps add native file picking, saving, sharing, and saved sign-in.
 
 The local file manager includes a date-grouped photo and video gallery, albums, a file list, favorites, search, multi-file import, previews, and downloads. Files and appearance preferences are saved in IndexedDB for the browser profile and address you use.
 
@@ -13,7 +13,7 @@ npm run dev
 
 Open the local address printed by Vite. Use the same address each time to open the same library. Run `npm run build` to type-check and bundle the app.
 
-See the [sprint plan](PROJECT_PLAN.md#sprint-plan) for what has shipped and the remaining web, Android, and iOS release work.
+See the [sprint plan](PROJECT_PLAN.md#sprint-plan) for delivery status and the [manual testing checklist](testingpendind.md) for release acceptance.
 
 The local development server provides a [Telegram test lab](TELEGRAM_TEST.md) and a [one-file production pilot](TELEGRAM_TEST.md#run-the-production-account-pilot) for Phase 2.
 
@@ -36,6 +36,22 @@ pwsh -NoProfile -File scripts/build-android-beta.ps1 -VersionCode 1
 The signed APK is `android/app/build/outputs/limitless-beta/limitless-beta-1.apk`. The script keeps the signing key and its Windows-protected password in the current user's local app data. Keep access to that key for future beta APKs and increase the version code for each update. [Android app signing](https://developer.android.com/studio/publish/app-signing)
 
 **Limitless Beta** uses `app.limitless.mobile.beta` and installs alongside the debug app. Export an organization backup from your current build before switching. Open the beta, import your private setup file, sign in to the same Telegram account, and restore organization. To test a beta update, install the higher-version APK over the existing beta and check the saved sign-in, subgroup links, and organization. [Sprint 9 device checklist](TELEGRAM_TEST.md#sprint-9-private-android-release)
+
+### Run the iOS app
+
+Use a Mac with Xcode 26, Node.js 24, and a simulator or iPhone running iOS 17.5 or later. From the project root, run:
+
+```sh
+npm ci
+npm run ios:sync
+open ios/App/App.xcodeproj
+```
+
+Select the **App** scheme and an iOS Simulator, then run it. For a real iPhone, connect the device and select your Apple team under **Signing & Capabilities**. If your team needs a unique bundle identifier, set it for the App target and keep it fixed for updates. Use the same signing team and increment the build number when testing an in-place upgrade. [Run your app on a device](https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device)
+
+Generate the private mobile setup file with `npm run android:setup-file`. Copy that JSON file to Files privately, then open Limitless and choose **Choose iOS setup file** once. Sign in with your Telegram country code, phone number, and code. iOS keeps the setup and saved sign-in in the device Keychain. Signing out clears the saved session. The setup remains available for your next sign-in.
+
+Use the Files picker for uploads and backup imports. Download a Telegram attachment or batch in Limitless, then choose **Save to Files** or **Share**. The iPhone acceptance steps cover both save and share, sign-in recovery, and upgrade behavior. [iPhone checklist](testingpendind.md#sprint-10--iphone-installation-and-first-transfer)
 
 ### Use Saved Messages in Limitless
 
@@ -71,7 +87,7 @@ See the [connected workspace checklist](TELEGRAM_TEST.md#phase-3-connected-works
 
 In **Local library → Albums**, open an album and use **New child album** to build a nested structure. In the connected workspace, open a file to assign an album or edit its tags. Use the album, favorite, and tag filters to narrow the files currently loaded from the selected chat. **Select files** lets you apply an album, favorite, or tags to several files at once.
 
-Use **Select files** to download up to 100 MiB of attachments from the current chat. Choose **Download ZIP** for one archive or **Download originals** to save each file separately. On Android, choose **Save to Downloads** for the archive or each original file.
+Use **Select files** to download up to 100 MiB of attachments from the current chat. Choose **Download ZIP** for one archive or **Download originals** to save each file separately. Choose **Save to Downloads** on Android or **Save to Files** on iOS for the archive or each original file.
 
 If a batch stops, keep the download dialog open and choose **Resume download** after pausing or **Retry download** after an interruption. Limitless keeps completed files and starts the interrupted file again. **Cancel download** clears those copies.
 
@@ -108,3 +124,17 @@ The checks build the production bundle, validate the Preview configuration handl
 1. Record the commit and the ready Vercel Preview deployment. Open the branch Preview in a fresh browser without deployment access and confirm the page and configuration route require Vercel sign-in. [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
 2. With approved Preview access, have a tester sign in to Telegram, open a subgroup, transfer a disposable file, verify it, restore organization, and sign out. Note the build and any steps the tester needed help with.
 3. If a released change needs to be rolled back, build and verify the last known-good commit in a separate checkout. After reviewing the rollback, revert the relevant change and push normally to the protected beta branch. Verify that the branch URL serves the corrected commit, then repeat the access and authorized smoke checks.
+
+### Private release candidate 0.1.0
+
+Use the `v0.1.0-rc.1` source tag to identify the candidate. Record the exact Preview deployment and mobile build used for acceptance.
+
+| Channel | Candidate | Recovery |
+| --- | --- | --- |
+| Web | [Protected Preview](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) | Verify and redeploy a known-good revision, then repeat the Preview checks above. |
+| Android | Signed private APK, version code 3 | Keep a copy of your organization backup. For an in-place rollback, rebuild the known-good source with the same signing key and a higher version code. |
+| iOS | Xcode project, version 0.1.0 build 1 | Build the known-good source with the same bundle identifier and team and a higher build number. Restore your organization backup if needed. |
+
+Limitless contacts Telegram to authenticate and transfer files. Telegram holds your attachments. Limitless saves albums, tags, favorites, and subgroup links in the app or browser profile, and its backups cover that organization. Browser sign-in stays in the active tab. The mobile apps save sign-in using Android Keystore or iOS Keychain. See the [storage and transfer limits](PROJECT_PLAN.md#storage-and-free-tier-limits).
+
+For support, record the build, platform, and steps to reproduce using disposable files. Keep credentials, codes, sessions, and private backups out of shared reports. Complete the [manual acceptance checklist](testingpendind.md) before widening private distribution. Store submission requires a separate distribution decision.
