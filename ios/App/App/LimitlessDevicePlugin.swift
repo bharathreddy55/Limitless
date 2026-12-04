@@ -6,7 +6,7 @@ import UIKit
 final class LimitlessDevicePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
     let identifier = "LimitlessDevicePlugin"
     let jsName = "LimitlessDevice"
-    let pluginMethods = [
+    let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "configure", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readConfig", returnType: CAPPluginReturnPromise),
