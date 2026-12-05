@@ -57,7 +57,7 @@ Use the Files picker for uploads and backup imports. Download a Telegram attachm
 
 For a local checkout, configure the Telegram application once in an untracked `.env.local` file in the project root. Set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` using [Telegram API development tools](https://my.telegram.org/apps), then start or restart the local server. The server provides the configuration to its local browser for the direct Telegram connection.
 
-Open the main app, choose your country code, and enter your Telegram phone number. Submit the code Telegram sends. If your account has two-step verification, enter your Telegram password when prompted. Limitless opens Saved Messages after sign-in. Select **Local library** to browse your device imports and albums.
+Open the main app, choose your country code, and enter your Telegram phone number. Submit the code Telegram sends. If your account has two-step verification, enter your Telegram password when prompted. Limitless opens **Telegram albums** after sign-in. Choose a linked album and its subgroup to open that chat, or choose **Saved Messages** to open your personal Telegram chat. Select **Local library** to browse your device imports and albums.
 
 Telegram stores the connected files. The local library’s albums are available on this device, and Telegram file assignments, favorites, tags, and subgroup links are scoped to the signed-in Telegram account. If you end the Limitless session from Telegram, **Refresh** or **Reconnect** returns the app to sign-in once Telegram reports that the session ended.
 
@@ -75,7 +75,7 @@ For uploads over 10 MiB and up to 100 MiB, **Pause upload** preserves the parts 
 
 While signed in to Telegram in Limitless, open **Telegram subgroups**, select an existing album, and enter a subgroup name. **Add subgroup** saves the setup in this browser, creates a private group under your Telegram account, and moves it to **Archived Chats**. Its Telegram title uses `Album · Subgroup`. Repeat for as many subgroups as you need, subject to Telegram’s group and rate limits.
 
-Use the **Telegram chat** menu to browse or upload to a subgroup. In Telegram, open **Archived Chats** and find the group by title to manage its files. If you change the group’s files in Telegram, refresh the subgroup in Limitless. You can also use **Open in Telegram** in a subgroup file’s details. The album-to-chat links are stored in the current browser profile for your Telegram account.
+Open an album and then a subgroup from **Telegram albums**. Once inside a chat, the **Telegram chat** menu lets you switch chats directly. In Telegram, open **Archived Chats** and find the group by title to manage its files. If you change the group’s files in Telegram, refresh the subgroup in Limitless. You can also use **Open in Telegram** in a subgroup file’s details. The album-to-chat links are stored in the current browser profile for your Telegram account.
 
 Use **Search linked chats** to find filenames in Saved Messages and all linked subgroups. Each result shows its Telegram chat. If you need earlier files, select **Search older pages** and open any result for download or organization.
 

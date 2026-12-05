@@ -252,7 +252,7 @@ export function App() {
             : <kbd aria-hidden="true">Ctrl K</kbd>}
         </div>
         <div className="top-actions">
-          <button className="button telegram-entry" aria-label="Saved Messages" onClick={() => setShowTelegram(true)}>
+          <button className="button telegram-entry" aria-label="Telegram" onClick={() => setShowTelegram(true)}>
             <Send size={17} aria-hidden="true" /> <span>Telegram</span>
           </button>
           <button className="button primary import-entry" aria-label="Import" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={17} aria-hidden="true" /> <span>Import</span></button>

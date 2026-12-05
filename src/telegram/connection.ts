@@ -67,6 +67,11 @@ export function createConnection(environment: TelegramEnvironment, apiId: number
   let challenge: { phone: string; phoneCodeHash: string } | undefined
   let accountId: number | undefined
 
+  async function verifySession() {
+    const user = await client.getMe()
+    if (user.id !== accountId) throw new InvalidTelegramSession('Telegram connected as a different account.')
+  }
+
   return {
     client,
     async requestCode(phoneInput: string) {
@@ -125,11 +130,12 @@ export function createConnection(environment: TelegramEnvironment, apiId: number
       accountId = user.id
     },
 
+    verifySession,
+
     async reconnect() {
       await client.disconnect()
       await client.connect()
-      const user = await client.getMe()
-      if (user.id !== accountId) throw new InvalidTelegramSession('Telegram reconnected as a different account.')
+      await verifySession()
     },
 
     async close(signOut: boolean) {

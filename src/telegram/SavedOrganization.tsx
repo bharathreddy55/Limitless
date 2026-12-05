@@ -60,7 +60,7 @@ export function IndexBackup({ draft, busy, onExport, onChoose, onRestore, onCanc
   onChoose: (file: File) => void
   onRestore: () => void
   onCancel: () => void
-  onCheck: () => void
+  onCheck?: () => void
 } & EncryptedBackupProps) {
   return <details className="saved-card saved-subgroups">
     <summary>Organization backup</summary>
@@ -74,7 +74,7 @@ export function IndexBackup({ draft, busy, onExport, onChoose, onRestore, onCanc
           if (file) onChoose(file)
         }} />
       </label>
-      <button className="button" disabled={busy} onClick={onCheck}>Check indexed files in this chat</button>
+      {onCheck && <button className="button" disabled={busy} onClick={onCheck}>Check indexed files in this chat</button>}
     </div>
     <EncryptedBackup busy={busy} {...encrypted} />
     {draft && <div className="saved-backup-preview">

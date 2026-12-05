@@ -192,6 +192,7 @@ export async function createSavedSession() {
     get accountId() { return connection.accountId },
     get authorized() { return connection.authorized },
     close: connection.close,
+    verifySession: connection.verifySession,
     reconnect: connection.reconnect,
     resume: connection.resume,
     exportSession: () => client.exportSession(),

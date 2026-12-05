@@ -55,7 +55,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await desktop.keyboard.press('Tab')
       assert.ok(await desktop.getByLabel('Phone number', { exact: true }).evaluate((input) => input === document.activeElement))
       await desktop.getByRole('button', { name: 'Local library' }).click()
-      await desktop.getByRole('button', { name: 'Saved Messages' }).click()
+      await desktop.getByRole('button', { name: 'Telegram', exact: true }).click()
       await desktop.getByRole('heading', { name: 'Sign in to Limitless' }).waitFor()
 
       const mobile = await open(390)

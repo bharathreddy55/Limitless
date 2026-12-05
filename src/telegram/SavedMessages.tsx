@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, ArrowRight, Bookmark, FileUp, Images, Infinity, LockKeyhole, RefreshCw, Search, Send, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, FileUp, FolderOpen, Images, Infinity, LockKeyhole, RefreshCw, Search, Send, X } from 'lucide-react'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { folderPaths, formatSize, isMedia, type Folder } from '../library'
@@ -13,6 +13,7 @@ import { BatchDownload } from './BatchDownload'
 import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
+import { TelegramAlbums } from './TelegramAlbums'
 import { setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
 import { checkBackupPassphrase, encryptIndexBackup, openEncryptedIndex } from './encrypted-index'
@@ -90,6 +91,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const pending = useRef(false)
   const sendAbort = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const [connected, setConnected] = useState(false)
   const [device, setDevice] = useState<DeviceStatus>()
   const [country, setCountry] = useState<CountryCode>('IN')
@@ -97,7 +99,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const [files, setFiles] = useState<SavedFile[]>([])
   const [metadata, setMetadata] = useState<TelegramMetadata[]>([])
   const [groups, setGroups] = useState<TelegramSubgroup[]>([])
-  const [sourceId, setSourceId] = useState('')
+  const [sourceId, setSourceId] = useState<string>()
+  const [albumId, setAlbumId] = useState<string | null>(null)
   const [offset, setOffset] = useState<HistoryOffset>()
   const [queue, setQueue] = useState<UploadQueue>()
   const [selection, setSelection] = useState<string>()
@@ -117,9 +120,17 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const sourcePeer = source?.state === 'archived' ? source.peer : null
   const sourceDescription = source?.state === 'archived' ? source.title : 'your Telegram account'
   const defaultFolderId = source?.albumId ?? null
+  const browsingAlbums = sourceId === undefined
+  const album = folders.find((folder) => folder.id === albumId)
+  const parentAlbum = folders.find((folder) => folder.id === album?.parentId)
+  const sourceAlbum = folders.find((folder) => folder.id === source?.albumId)
   const job = queue?.jobs[queue.index]
 
   useEffect(() => () => sendAbort.current?.abort(), [])
+
+  useEffect(() => {
+    if (connected) heading.current?.focus({ preventScroll: true })
+  }, [connected, sourceId, albumId])
 
   useEffect(() => {
     if (!isNativeApp) return
@@ -160,22 +171,27 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     setBatch(undefined)
   }
 
+  async function refreshOrganization(account: number) {
+    const [local, links] = await Promise.all([readTelegramMetadata(account), readTelegramSubgroups(account)])
+    setMetadata(local)
+    setGroups(links)
+  }
+
   async function onAuthorized(client: SavedSession) {
-    setChallenge(undefined)
-    setConnected(true)
-    if (isNativeApp) {
-      try {
-        await nativeDevice.saveSession({ session: await client.exportSession() })
-        setDevice({ configured: true, savedSession: true })
-      } catch {
-        setError(`Signed in. ${deviceName} could not save this sign-in for the next launch.`)
+    try {
+      if (isNativeApp) {
+        try {
+          await nativeDevice.saveSession({ session: await client.exportSession() })
+          setDevice({ configured: true, savedSession: true })
+        } catch {
+          setError(`Signed in. ${deviceName} could not save this sign-in for the next launch.`)
+        }
       }
+      await refreshOrganization(client.accountId)
+    } finally {
+      setChallenge(undefined)
+      setConnected(true)
     }
-    await Promise.all([
-      refresh(client),
-      readTelegramSubgroups(client.accountId).then(setGroups),
-    ])
-    setNotice('Saved Messages refreshed.')
   }
 
   function requestCode(event: FormEvent<HTMLFormElement>) {
@@ -253,7 +269,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     const form = event.currentTarget
     const answer = String(new FormData(form).get('answer') ?? '')
     form.reset()
-    void run('Signing in to Telegram…', 'Could not complete sign-in or load Saved Messages. Try refreshing if you are signed in.', async () => {
+    void run('Signing in to Telegram…', 'Could not complete sign-in or load your albums. Try refreshing if you are signed in.', async () => {
       if (challenge.kind === 'password') {
         await client.submitPassword(answer)
       } else if (await client.submitCode(answer.trim()) === 'password') {
@@ -271,7 +287,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     setFiles([])
     setMetadata([])
     setGroups([])
-    setSourceId('')
+    setSourceId(undefined)
+    setAlbumId(null)
     setOffset(undefined)
     setSelection(undefined)
     setLinkedSearch(false)
@@ -325,11 +342,28 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   function load(reconnect = false) {
     const client = session.current
     if (!client) return
-    void run(reconnect ? 'Reconnecting…' : `Refreshing ${sourceName}…`, 'Could not refresh the current Telegram chat.', async () => {
+    const name = browsingAlbums ? 'Telegram albums' : sourceName
+    void run(reconnect ? 'Reconnecting…' : `Refreshing ${name}…`, `Could not refresh ${name}.`, async () => {
       if (reconnect) await client.reconnect()
-      await refresh(client)
-      setNotice(`${reconnect ? 'Reconnected to the same Telegram account. ' : ''}${sourceName} refreshed.`)
+      if (browsingAlbums) {
+        if (!reconnect) await client.verifySession()
+        await refreshOrganization(client.accountId)
+      } else await refresh(client)
+      setNotice(`${reconnect ? 'Reconnected to the same Telegram account. ' : ''}${name} refreshed.`)
     })
+  }
+
+  function openAlbums(id: string | null) {
+    if (pending.current || queue) return
+    setAlbumId(id)
+    setSourceId(undefined)
+    setFiles([])
+    setOffset(undefined)
+    setSelection(undefined)
+    setBatch(undefined)
+    setNotice('')
+    setError('')
+    window.scrollTo(0, 0)
   }
 
   function changeSource(id: string) {
@@ -340,10 +374,12 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     void run('Opening Telegram chat…', 'Could not open this Telegram chat.', async () => {
       await refresh(client, next?.state === 'archived' ? next.peer : null)
       setSourceId(id)
+      setAlbumId(next?.albumId ?? null)
       setSelection(undefined)
       setSearch('')
       setFilter('all')
       setTagFilter('')
+      window.scrollTo(0, 0)
     })
   }
 
@@ -497,7 +533,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
   function checkIndexedFiles() {
     const client = session.current
-    if (!client) return
+    if (!client || browsingAlbums) return
     void run('Checking indexed Telegram files…', 'Could not verify the indexed files in this chat.', async () => {
       const local = await readTelegramMetadata(client.accountId)
       const ids = local.flatMap((record) => {
@@ -728,16 +764,21 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
   return <main className="saved-workspace">
     {navigation}
+    {(!browsingAlbums || album) && <button className="back-link saved-album-back" type="button" disabled={Boolean(busy) || Boolean(queue)}
+      onClick={() => openAlbums((browsingAlbums ? parentAlbum : sourceAlbum)?.id ?? null)}>
+      <ArrowLeft size={17} aria-hidden="true" /> Back to {(browsingAlbums ? parentAlbum : sourceAlbum)?.name ?? 'all albums'}
+    </button>}
     <div className="page-head saved-heading">
       <div className="saved-heading-title">
-        <span className="saved-heading-icon"><Bookmark size={25} aria-hidden="true" /></span>
+        <span className="saved-heading-icon">{browsingAlbums ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
         <div>
           <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
-          <h1>{sourceName}</h1>
-          <p>{items.length} loaded from {sourceDescription}</p>
+          <h1 ref={heading} tabIndex={-1}>{browsingAlbums ? album?.name ?? 'Telegram albums' : sourceName}</h1>
+          {!browsingAlbums && <p>{items.length} loaded from {sourceDescription}</p>}
         </div>
       </div>
       <div className="saved-actions">
+        {browsingAlbums && <button className="button saved-linked-search" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}><Search size={17} aria-hidden="true" /> Search linked chats</button>}
         <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
         <button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button>
         <button className="button" onClick={signOut} disabled={Boolean(busy)}>Sign out</button>
@@ -745,6 +786,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
     {error && !selected && <p className="error banner saved-feedback" role="alert">{error}</p>}
+    {browsingAlbums ? <TelegramAlbums album={album} folders={folders} groups={groups} busy={Boolean(busy)}
+      onAlbum={openAlbums} onChat={changeSource} /> : <>
     {archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
       <label htmlFor="telegram-chat">Telegram chat</label>
       <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
@@ -828,13 +871,15 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       </select></label>}
       {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
     </div>
+    </>}
     <div className="saved-management">
       <SubgroupSettings folders={folders} groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
       <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
-        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
+        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
         onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
         onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
     </div>
+    {!browsingAlbums && <>
     {batch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
       download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
       onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
@@ -855,6 +900,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
         : <p>{offset ? 'Older messages may contain more files.' : 'Choose files above to add the first attachment to this chat.'}</p>}
     </div>}
     {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
+    </>}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
