@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, ArrowRight, Bookmark, FileUp, FolderOpen, Images, Infinity, LockKeyhole, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
 import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
@@ -15,7 +15,7 @@ import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
-import { setUpSubgroup } from './subgroups'
+import { albumPhotoChat, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
 import { checkBackupPassphrase, encryptIndexBackup, openEncryptedIndex } from './encrypted-index'
 import './saved.css'
@@ -30,7 +30,7 @@ type Job = {
   transfer?: StagedUpload
   state: 'ready' | 'sending' | 'paused' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
 }
-type UploadQueue = { jobs: Job[]; index: number; progress: number; source: TelegramChatAddress | null }
+type UploadQueue = { jobs: Job[]; index: number; progress: number; source: TelegramChatAddress | null; photoAlbumId?: string }
 type EncryptedUpload = { file: File; id: UploadId }
 
 const pausedUpload = new DOMException('Upload paused', 'AbortError')
@@ -92,6 +92,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   const pending = useRef(false)
   const sendAbort = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const photoPicker = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const [connected, setConnected] = useState(false)
   const [device, setDevice] = useState<DeviceStatus>()
@@ -119,12 +120,14 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const source = groups.find((group) => group.id === sourceId && group.state === 'archived')
-  const sourceName = source?.name ?? 'Saved Messages'
+  const album = folders.find((folder) => folder.id === albumId)
+  const albumPhotos = source?.purpose === 'album-photos'
+  const sourceName = albumPhotos || queue?.photoAlbumId ? album?.name ?? 'Album photos' : source?.name ?? 'Saved Messages'
   const sourcePeer = source?.state === 'archived' ? source.peer : null
   const sourceDescription = source?.state === 'archived' ? source.title : 'your Telegram account'
   const defaultFolderId = source?.albumId ?? null
   const browsingAlbums = sourceId === undefined
-  const album = folders.find((folder) => folder.id === albumId)
+  const showAlbums = browsingAlbums || albumPhotos
   const parentAlbum = folders.find((folder) => folder.id === album?.parentId)
   const sourceAlbum = folders.find((folder) => folder.id === source?.albumId)
   const job = queue?.jobs[queue.index]
@@ -180,6 +183,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
     setAlbumIds(index.albumIds)
     setMetadata(index.metadata)
     setGroups(index.subgroups)
+    return index
   }
 
   async function onAuthorized(client: SavedSession) {
@@ -349,28 +353,48 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   function load(reconnect = false) {
     const client = session.current
     if (!client) return
-    const name = browsingAlbums ? 'Telegram albums' : sourceName
+    const name = showAlbums ? album?.name ?? 'Telegram albums' : sourceName
     void run(reconnect ? 'Reconnecting…' : `Refreshing ${name}…`, `Could not refresh ${name}.`, async () => {
       if (reconnect) await client.reconnect()
       if (browsingAlbums) {
         if (!reconnect) await client.verifySession()
-        await refreshOrganization(client.accountId)
+        const index = await refreshOrganization(client.accountId)
+        const photos = albumPhotoChat(index.subgroups, albumId)
+        if (photos?.state === 'archived') {
+          await refresh(client, photos.peer)
+          setSourceId(photos.id)
+        }
       } else await refresh(client)
       setNotice(`${reconnect ? 'Reconnected to the same Telegram account. ' : ''}${name} refreshed.`)
     })
   }
 
-  function openAlbums(id: string | null) {
-    if (pending.current || queue) return
+  function navigateAlbum(id: string | null) {
     setAlbumId(id)
     setSourceId(undefined)
     setFiles([])
     setOffset(undefined)
     setSelection(undefined)
     setBatch(undefined)
+    setSearch('')
+    setFilter('all')
+    setTagFilter('')
     setNotice('')
     setError('')
     window.scrollTo(0, 0)
+  }
+
+  function openAlbums(id: string | null) {
+    if (pending.current || queue) return
+    navigateAlbum(id)
+    const client = session.current
+    const photos = albumPhotoChat(groups, id)
+    if (client && photos?.state === 'archived') {
+      void run('Loading album photos…', 'Could not load album photos. Try refreshing.', async () => {
+        await refresh(client, photos.peer)
+        setSourceId(photos.id)
+      })
+    }
   }
 
   function createAlbum(name: string) {
@@ -384,8 +408,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
       onFoldersChanged([folder])
       setAlbumIds((ids) => [...ids, folder.id])
       setCreatingAlbum(false)
-      setAlbumId(folder.id)
-      window.scrollTo(0, 0)
+      navigateAlbum(folder.id)
     })
   }
 
@@ -566,19 +589,21 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
     })
   }
 
-  function stageFiles(selectedFiles: FileList | null) {
+  function stageFiles(selectedFiles: FileList | null, photoAlbumId?: string) {
     if (!selectedFiles?.length || !session.current || pending.current || (queue && job?.state !== 'ready')) return
     setError('')
     setNotice('')
-    const nonempty = Array.from(selectedFiles).filter((file) => file.size > 0)
-    if (nonempty.length !== selectedFiles.length) {
-      setError(nonempty.length || queue ? 'Empty files were excluded. Review the files before sending.' : 'Choose a file that contains data.')
+    const files = Array.from(selectedFiles).filter((file) => file.size > 0 &&
+      (!photoAlbumId || file.type.startsWith('image/') || (!file.type && /\.(jpe?g|png|gif|webp|avif|bmp|heic|heif|tiff?)$/i.test(file.name))))
+    if (files.length !== selectedFiles.length) {
+      if (photoAlbumId) setError(files.length || queue ? 'Empty files and files that aren’t photos were skipped.' : 'Choose a photo that contains data.')
+      else setError(files.length || queue ? 'Empty files were excluded. Review the files before sending.' : 'Choose a file that contains data.')
     }
-    if (nonempty.length) {
-      const jobs = nonempty.map((file): Job => ({ id: newUploadId(), file, name: file.name, state: 'ready' }))
+    if (files.length) {
+      const jobs = files.map((file): Job => ({ id: newUploadId(), file, name: file.name, state: 'ready' }))
       setQueue((current) => current
         ? { ...current, jobs: [...current.jobs, ...jobs] }
-        : { jobs, index: 0, progress: 0, source: sourcePeer })
+        : { jobs, index: 0, progress: 0, source: sourcePeer, photoAlbumId })
     }
   }
 
@@ -608,19 +633,30 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
     const controller = new AbortController()
     sendAbort.current = controller
     const jobs = [...queue.jobs]
-    const source = queue.source
     void run(`Sending to ${sourceName}…`, 'Could not send the file. Retry the same transfer after checking your connection.', async () => {
       try {
+        let target = queue.source
+        if (queue.photoAlbumId && !target) {
+          setBusy('Preparing the album’s Telegram chat…')
+          const folder = folders.find((item) => item.id === queue.photoAlbumId)
+          if (!folder) throw new TelegramError('This album is unavailable.')
+          const photos = await setUpAlbumPhotos(client, folder.id, paths.get(folder.id) ?? folder.name)
+            .finally(() => readTelegramSubgroups(client.accountId).then(setGroups))
+          await refresh(client, photos.peer)
+          setSourceId(photos.id)
+          target = photos.peer
+          setBusy(`Sending to ${sourceName}…`)
+        }
         for (let index = startIndex; index < jobs.length; index++) {
           const item = jobs[index]
           const name = uploadName(item)
           const transfer = item.transfer ?? client.createUpload(
             item.file.name === name ? item.file : new File([item.file], name, { type: item.file.type, lastModified: item.file.lastModified }),
-            item.id, source,
+            item.id, target,
           )
           function update(state: Job['state'], progress = 0) {
             jobs[index] = { ...item, name, transfer, state }
-            setQueue({ jobs: [...jobs], index, progress, source })
+            setQueue({ ...queue, jobs: [...jobs], index, progress, source: target })
           }
           update('sending', Math.floor(100 * transfer.uploaded / item.file.size))
           try {
@@ -681,7 +717,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   const byId = new Map(metadata.map((item) => [item.id, item]))
   const archivedByAlbum = new Map<string, TelegramSubgroup[]>()
   for (const group of groups) {
-    if (group.state !== 'archived') continue
+    if (group.state !== 'archived' || group.purpose === 'album-photos') continue
     const album = archivedByAlbum.get(group.albumId)
     if (album) album.push(group)
     else archivedByAlbum.set(group.albumId, [group])
@@ -784,25 +820,33 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
 
   return <main className="saved-workspace">
     {navigation}
-    {(!browsingAlbums || album) && <button className="back-link saved-album-back" type="button" disabled={Boolean(busy) || Boolean(queue)}
-      onClick={() => openAlbums((browsingAlbums ? parentAlbum : sourceAlbum)?.id ?? null)}>
-      <ArrowLeft size={17} aria-hidden="true" /> Back to {(browsingAlbums ? parentAlbum : sourceAlbum)?.name ?? 'all albums'}
+    {(!showAlbums || album) && <button className="back-link saved-album-back" type="button" disabled={Boolean(busy) || Boolean(queue)}
+      onClick={() => openAlbums((showAlbums ? parentAlbum : sourceAlbum)?.id ?? null)}>
+      <ArrowLeft size={17} aria-hidden="true" /> Back to {(showAlbums ? parentAlbum : sourceAlbum)?.name ?? 'all albums'}
     </button>}
     <div className="page-head saved-heading">
       <div className="saved-heading-title">
-        <span className="saved-heading-icon">{browsingAlbums ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
+        <span className="saved-heading-icon">{showAlbums ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
         <div>
           <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
-          <h1 ref={heading} tabIndex={-1}>{browsingAlbums ? album?.name ?? 'Telegram albums' : sourceName}</h1>
-          {!browsingAlbums && <p>{items.length} loaded from {sourceDescription}</p>}
+          <h1 ref={heading} tabIndex={-1}>{showAlbums ? album?.name ?? 'Telegram albums' : sourceName}</h1>
+          {!showAlbums && <p>{items.length} loaded from {sourceDescription}</p>}
         </div>
       </div>
       <div className="saved-actions">
-        {browsingAlbums && <button className="button primary saved-new-album"
-          disabled={Boolean(busy)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
+        {showAlbums && album && <>
+          <button className="button primary saved-add-photos" type="button" disabled={Boolean(busy) || Boolean(queue)}
+            onClick={() => photoPicker.current?.click()}><ImagePlus size={18} aria-hidden="true" /> Add photos</button>
+          <input ref={photoPicker} type="file" accept="image/*" aria-label="Photos to add" multiple hidden onChange={(event) => {
+            stageFiles(event.currentTarget.files, album.id)
+            event.currentTarget.value = ''
+          }} />
+        </>}
+        {showAlbums && <button className={album ? 'button' : 'button primary saved-new-album'}
+          disabled={Boolean(busy) || Boolean(queue)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
           <Plus size={18} aria-hidden="true" /> {album ? 'New child album' : 'New album'}
         </button>}
-        {browsingAlbums && <button className="button saved-linked-search" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}><Search size={17} aria-hidden="true" /> Search linked chats</button>}
+        {showAlbums && <button className="button saved-linked-search" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}><Search size={17} aria-hidden="true" /> Search linked chats</button>}
         <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
         <button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button>
         <button className="button" onClick={signOut} disabled={Boolean(busy)}>Sign out</button>
@@ -810,9 +854,9 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
     {error && !selected && !creatingAlbum && <p className="error banner saved-feedback" role="alert">{error}</p>}
-    {browsingAlbums ? <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} busy={Boolean(busy)}
-      onAlbum={openAlbums} onChat={changeSource} /> : <>
-    {archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
+    {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} showingPhotos={albumPhotos || Boolean(queue)}
+      busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />}
+    {!showAlbums && archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
       <label htmlFor="telegram-chat">Telegram chat</label>
       <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
         <option value="">Saved Messages</option>
@@ -824,22 +868,24 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
         })}
       </select>
     </div>}
-    <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
+    {(!showAlbums || job) && <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
       <div className="saved-transfer-title">
         <span className="saved-transfer-icon"><FileUp size={21} aria-hidden="true" /></span>
         <div>
           <h2>{job?.state === 'ready' ? 'Review upload' : job?.name ?? 'Send files'}</h2>
           <p>{job ? formatSize(job.file.size) + (job.state === 'sending' && queue?.progress === 100 ? ' · Waiting for Telegram to confirm' : '')
             : `Choose files to send to ${sourceName}.`}</p>
+          {job?.state === 'ready' && queue?.photoAlbumId && !queue.source &&
+            <p>Sending sets up a private Telegram chat in Archived Chats for this album if needed.</p>}
           {possibleDuplicate && <p role="status">{multipleUploads
             ? 'Possible duplicates. Some files share a name and size with another selected file or a loaded file in this chat.'
             : 'Possible duplicate. A loaded file in this chat has the same name and size.'}</p>}
         </div>
       </div>
-      <input ref={picker} type="file" multiple hidden onChange={(event) => {
+      {!queue?.photoAlbumId && <input ref={picker} type="file" multiple hidden onChange={(event) => {
         stageFiles(event.currentTarget.files)
         event.currentTarget.value = ''
-      }} />
+      }} />}
       {!multipleUploads && job?.state === 'ready' && <UploadFilename job={job} label="Filename"
         disabled={Boolean(busy)} onChange={(name) => renameUpload(0, name)} />}
       {!queue || !job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose files</button>
@@ -852,7 +898,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
           {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
             {multipleUploads ? `Send ${queue.jobs.length} files${possibleDuplicate ? ' anyway' : ''} to` : possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
           </button>}
-          {job.state === 'ready' && <button className="button" disabled={Boolean(busy)} onClick={() => picker.current?.click()}>Add more files</button>}
+          {job.state === 'ready' && <button className="button" disabled={Boolean(busy)}
+            onClick={() => (queue.photoAlbumId ? photoPicker : picker).current?.click()}>{queue.photoAlbumId ? 'Add more photos' : 'Add more files'}</button>}
           {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
             {uploaded ? 'Resume upload' : 'Retry same transfer'}
           </button>}
@@ -876,15 +923,15 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
           </li>)}
         </ol>
       </details>}
-    </section>
+    </section>}
 
-    <div className="saved-tools saved-filters">
+    {!browsingAlbums && <div className="saved-tools saved-filters">
       <div className="search saved-search">
         <Search size={19} aria-hidden="true" />
         <input type="search" placeholder="Search loaded files" aria-label={`Search ${sourceName}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
         {search && <button className="icon-button" aria-label="Clear loaded-file search" onClick={() => setSearch('')}><X size={17} aria-hidden="true" /></button>}
       </div>
-      <button className="button" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}>Search linked chats</button>
+      {!showAlbums && <button className="button" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}>Search linked chats</button>}
       <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
         <option value="all">All files</option><option value="favorites">Favorites</option>
         {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
@@ -894,10 +941,9 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
         {tags.map((tag) => <option key={tag}>{tag}</option>)}
       </select></label>}
       {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
-    </div>
-    </>}
+    </div>}
     <div className="saved-management">
-      <SubgroupSettings folders={folders} preferredAlbumId={browsingAlbums ? album?.id : undefined}
+      <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}
         groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
       <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
         onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
@@ -905,6 +951,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
         onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
     </div>
     {!browsingAlbums && <>
+    {albumPhotos && <h2 className="saved-photo-heading">Photos</h2>}
     {batch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
       download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
       onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
@@ -919,10 +966,10 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
     </section>}
     {visible.length === 0 && <div className="empty">
       <span className="empty-icon"><Images size={25} aria-hidden="true" /></span>
-      <h2>{term || tagFilter || filter !== 'all' ? 'No matching files' : 'No files on this page'}</h2>
+      <h2>{term || tagFilter || filter !== 'all' ? 'No matching files' : albumPhotos ? 'No photos on this page' : 'No files on this page'}</h2>
       {term || tagFilter || filter !== 'all'
         ? <button className="button" onClick={() => { setSearch(''); setFilter('all'); setTagFilter('') }}>Clear filters</button>
-        : <p>{offset ? 'Older messages may contain more files.' : 'Choose files above to add the first attachment to this chat.'}</p>}
+        : <p>{offset ? 'Older messages may contain more files.' : albumPhotos ? 'Choose Add photos to upload here.' : 'Choose files above to add the first attachment to this chat.'}</p>}
     </div>}
     {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     </>}

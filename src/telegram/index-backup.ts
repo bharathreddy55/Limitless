@@ -79,9 +79,17 @@ function readIndex(value: unknown, accountId: number): TelegramIndexData {
 
   const groupIds = new Set<string>()
   const chatIds = new Set<number>()
+  const photoAlbums = new Set<string>()
   const subgroups = list(input.subgroups).map((item): TelegramSubgroup => {
     const group = record(item)
-    const base = { id: id(group.id), albumId: folderId(group.albumId), name: nonempty(group.name, 60) }
+    if (group.purpose !== undefined && group.purpose !== 'album-photos') return invalid()
+    const base: Pick<TelegramSubgroup, 'id' | 'albumId' | 'name' | 'purpose'> = {
+      id: id(group.id), albumId: folderId(group.albumId), name: nonempty(group.name, 60), purpose: group.purpose,
+    }
+    if (base.purpose === 'album-photos') {
+      if (photoAlbums.has(base.albumId)) return invalid()
+      photoAlbums.add(base.albumId)
+    }
     if (groupIds.has(base.id)) return invalid()
     groupIds.add(base.id)
     if (group.state === 'draft') return { ...base, state: 'draft' }

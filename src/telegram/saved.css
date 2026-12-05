@@ -135,7 +135,8 @@
   .saved-heading h1 { font-size: clamp(1.7rem, 7vw, 2.4rem); }
   .saved-heading .saved-actions { width: 100%; }
   .saved-heading .button { flex: 1; padding-inline: .55rem; }
-  .saved-heading .saved-actions .saved-new-album, .saved-heading .saved-actions .saved-linked-search { flex-basis: 100%; }
+  .saved-heading .saved-actions .saved-new-album, .saved-heading .saved-actions .saved-linked-search,
+  .saved-heading .saved-actions .saved-add-photos { flex-basis: 100%; }
   .telegram-album-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
   .telegram-album-cover { min-height: 4.3rem; }
   .telegram-subgroup-grid { gap: .55rem; }
@@ -151,3 +152,4 @@
   .saved-phone-fields { grid-template-columns: 1fr; }
   .saved-local-link { padding-inline: .62rem; }
 }
+.saved-photo-heading { margin-bottom: .75rem; font-size: 1.2rem; }

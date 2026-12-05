@@ -110,7 +110,7 @@ export const putTheme = (theme: Theme) => write('preferences', (store) => store.
 
 export type TelegramMetadata = { id: string; folderId: string | null; favorite: boolean; tags?: string[] }
 export type TelegramChatAddress = { chatId: number; channelId: number }
-export type TelegramSubgroup = { id: string; albumId: string; name: string } & (
+export type TelegramSubgroup = { id: string; albumId: string; name: string; purpose?: 'album-photos' } & (
   | { state: 'draft' }
   | { state: 'pending'; title: string }
   | { state: 'created' | 'archived'; title: string; peer: TelegramChatAddress }
@@ -144,8 +144,9 @@ async function readPreferences<T>(prefix: string): Promise<T[]> {
 }
 
 export const readTelegramMetadata = (account: number) => readPreferences<TelegramMetadata>(metadataPrefix(account))
-const subgroupKey = (account: number, group: Pick<TelegramSubgroup, 'albumId' | 'name'>) =>
-  subgroupPrefix(account) + JSON.stringify([group.albumId, group.name.toLowerCase()])
+const subgroupKey = (account: number, group: Pick<TelegramSubgroup, 'albumId' | 'name' | 'purpose'>) =>
+  subgroupPrefix(account) + JSON.stringify(group.purpose === 'album-photos'
+    ? [group.albumId, null] : [group.albumId, group.name.toLowerCase()])
 
 export const readTelegramSubgroups = (account: number) => readPreferences<TelegramSubgroup>(subgroupPrefix(account))
 

@@ -1,4 +1,4 @@
-import { replaceTelegramSubgroup, type TelegramChatAddress, type TelegramSubgroup } from '../storage'
+import { addTelegramSubgroup, readTelegramSubgroups, replaceTelegramSubgroup, type TelegramChatAddress, type TelegramSubgroup } from '../storage'
 import { TelegramError } from './connection'
 import { groupCreationRejected, type SavedSession } from './saved-client'
 
@@ -9,7 +9,7 @@ async function update(client: SavedSession, before: TelegramSubgroup, next: Tele
 }
 
 export async function setUpSubgroup(client: SavedSession, albumName: string, group: TelegramSubgroup) {
-  if (group.state === 'archived') return
+  if (group.state === 'archived') return group.peer
   let title: string
   let peer: TelegramChatAddress | undefined
   if (group.state === 'draft') {
@@ -36,4 +36,26 @@ export async function setUpSubgroup(client: SavedSession, albumName: string, gro
   // Keep the confirmed chat address even when archiving fails.
   await client.archiveSubgroup(group.peer)
   await update(client, group, { ...group, state: 'archived' })
+  return group.peer
+}
+
+export function albumPhotoChat(groups: TelegramSubgroup[], albumId: string | null) {
+  return groups.find((group) => group.albumId === albumId && group.purpose === 'album-photos')
+}
+
+export async function setUpAlbumPhotos(client: SavedSession, albumId: string, albumPath: string) {
+  const account = client.accountId
+  let group = albumPhotoChat(await readTelegramSubgroups(account), albumId)
+  if (!group) {
+    const draft = { id: crypto.randomUUID(), albumId, name: 'Album photos', purpose: 'album-photos', state: 'draft' } as const
+    try {
+      await addTelegramSubgroup(account, draft)
+      group = draft
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'ConstraintError')) throw error
+      group = albumPhotoChat(await readTelegramSubgroups(account), albumId)
+      if (!group) throw error
+    }
+  }
+  return { id: group.id, peer: await setUpSubgroup(client, albumPath, group) }
 }

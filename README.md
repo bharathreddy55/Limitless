@@ -77,6 +77,8 @@ Choose **New album** in **Telegram albums**, or **New child album** inside an al
 
 Open an album and then a subgroup from **Telegram albums**. Once inside a chat, the **Telegram chat** menu lets you switch chats directly. In Telegram, open **Archived Chats** and find the group by title to manage its files. If you change the group’s files in Telegram, refresh the subgroup in Limitless. You can also use **Open in Telegram** in a subgroup file’s details. The album-to-chat links are stored in the current browser profile for your Telegram account.
 
+Choose **Add photos** inside an album at any level. Review the photos and filenames before sending. Limitless sets up one private chat in Telegram’s **Archived Chats** for the album on its first send, then reuses it. Uploaded photos appear inside that album. Include the chat link when moving your organization to another device with an organization backup.
+
 Use **Search linked chats** to find filenames in Saved Messages and all linked subgroups. Each result shows its Telegram chat. If you need earlier files, select **Search older pages** and open any result for download or organization.
 
 If setup stops partway through, use the action next to the subgroup. **Set up chat** retries a rejected creation or completes an older draft. **Find created chat** checks the original title and description when Telegram’s confirmation was interrupted. **Archive chat** retries archiving a chat already created.

@@ -2,11 +2,12 @@ import { Bookmark, ChevronRight, FolderOpen, MessagesSquare } from 'lucide-react
 import type { Folder } from '../library'
 import type { TelegramSubgroup } from '../storage'
 
-export function TelegramAlbums({ album, folders, albumIds, groups, busy, onAlbum, onChat }: {
+export function TelegramAlbums({ album, folders, albumIds, groups, showingPhotos, busy, onAlbum, onChat }: {
   album?: Folder
   folders: Folder[]
   albumIds: string[]
   groups: TelegramSubgroup[]
+  showingPhotos: boolean
   busy: boolean
   onAlbum: (id: string) => void
   onChat: (id: string) => void
@@ -16,9 +17,9 @@ export function TelegramAlbums({ album, folders, albumIds, groups, busy, onAlbum
   const parents = new Set<string>()
   const subgroupCounts = new Map<string, number>()
   for (const group of groups) {
-    subgroupCounts.set(group.albumId, (subgroupCounts.get(group.albumId) ?? 0) + 1)
+    if (group.purpose !== 'album-photos') subgroupCounts.set(group.albumId, (subgroupCounts.get(group.albumId) ?? 0) + 1)
   }
-  for (const id of [...albumIds, ...subgroupCounts.keys()]) {
+  for (const id of [...albumIds, ...groups.map((group) => group.albumId)]) {
     let folder = foldersById.get(id)
     while (folder && !visibleFolders.has(folder.id)) {
       visibleFolders.add(folder.id)
@@ -30,7 +31,7 @@ export function TelegramAlbums({ album, folders, albumIds, groups, busy, onAlbum
   const children = folders
     .filter((folder) => visibleFolders.has(folder.id) && (folder.parentId ?? null) === (album?.id ?? null))
     .sort((left, right) => left.name.localeCompare(right.name))
-  const subgroups = album ? groups.filter((group) => group.albumId === album.id)
+  const subgroups = album ? groups.filter((group) => group.albumId === album.id && group.purpose !== 'album-photos')
     .sort((left, right) => left.name.localeCompare(right.name)) : []
 
   return <div className="telegram-albums">
@@ -52,10 +53,10 @@ export function TelegramAlbums({ album, folders, albumIds, groups, busy, onAlbum
       </div>
     </section>}
 
-    {children.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
+    {!showingPhotos && children.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
       <span className="empty-icon"><FolderOpen size={23} aria-hidden="true" /></span>
       <h2>{album ? 'This album is empty' : 'No Telegram albums yet'}</h2>
-      <p>{album ? 'Open Telegram subgroups below to add a chat.' : 'Choose New album to get started.'}</p>
+      <p>{album ? 'Choose Add photos to put the first photos here.' : 'Choose New album to get started.'}</p>
     </div>}
 
     {album && subgroups.length > 0 && <section aria-labelledby="telegram-subgroups-heading">
