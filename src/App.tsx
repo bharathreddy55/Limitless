@@ -58,8 +58,12 @@ export function App() {
   }, [theme])
 
   useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [showTelegram, destination, albumId])
+
+  useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !dialog && searchInput.current) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !showTelegram && !dialog && searchInput.current) {
         event.preventDefault()
         searchInput.current.focus()
         searchInput.current.select()
@@ -67,7 +71,7 @@ export function App() {
     }
     window.addEventListener('keydown', focusSearch)
     return () => window.removeEventListener('keydown', focusSearch)
-  }, [dialog])
+  }, [dialog, showTelegram])
 
   async function save(work: () => Promise<void>, fallback: string) {
     if (pendingWrite.current) return
@@ -251,7 +255,7 @@ export function App() {
           <button className="button telegram-entry" aria-label="Saved Messages" onClick={() => setShowTelegram(true)}>
             <Send size={17} aria-hidden="true" /> <span>Telegram</span>
           </button>
-          <button className="button primary" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={17} /> Import</button>
+          <button className="button primary import-entry" aria-label="Import" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={17} aria-hidden="true" /> <span>Import</span></button>
           <button className="icon-button settings-button" aria-label="Settings" onClick={() => showDialog({ kind: 'settings' })}><SettingsIcon size={21} /></button>
           <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
             importFiles(Array.from(event.currentTarget.files ?? []))
@@ -261,9 +265,10 @@ export function App() {
       </header>
       <aside className="sidebar">
         <nav aria-label="Library navigation">
+          <p className="nav-heading" aria-hidden="true">Local library</p>
           {destinations.map(({ id, name, icon: Icon }) => (
             <button key={id} className="nav-link" aria-current={!term && destination === id ? 'page' : undefined} onClick={() => navigate(id)}>
-              <Icon size={21} aria-hidden="true" /> <span>{name}</span>
+              <span className="nav-icon"><Icon size={21} aria-hidden="true" /></span> <span>{name}</span>
             </button>
           ))}
         </nav>
@@ -273,7 +278,7 @@ export function App() {
       </aside>
       <main className="main">
         {album && !term && <button className="back-link" onClick={() => navigate('albums', parent?.id ?? null)}><ArrowLeft size={16} /> {parent?.name ?? 'All albums'}</button>}
-        <div className="page-head">
+        <div className="page-head local-page-head">
           <div>
             <h1>{title}</h1>
             <p>{albumIndex ? countLabel(childAlbums.length, 'album') : countLabel(visibleFiles.length, destination === 'gallery' && !term ? 'item' : 'file')}</p>
@@ -292,6 +297,11 @@ export function App() {
         <p role="status" className={feedback ? 'feedback' : 'sr-only'}>{feedback}</p>
 
         {childAlbums.length > 0 && !term && destination === 'albums' && <AlbumGrid folders={childAlbums} files={files} onOpen={(folder) => navigate('albums', folder.id)} />}
+        {albumIndex && childAlbums.length === 0 && <div className="empty">
+          <span className="empty-icon"><Album size={27} aria-hidden="true" /></span>
+          <h2>No albums yet</h2>
+          <p>Create an album to collect related files in one place.</p>
+        </div>}
         {!albumIndex && (visibleFiles.length ? <>
           {media.length > 0 && <MediaGallery files={media} flat={Boolean(term) || destination === 'favorites'} busy={busy} onOpen={openFile} onFavorite={favorite} />}
           {documents.length > 0 && <section className="documents">
@@ -302,7 +312,7 @@ export function App() {
           <div className="empty">
             <span className="empty-icon">{term ? <Search size={27} /> : destination === 'favorites' ? <Heart size={27} /> : <Image size={27} />}</span>
             <h2>{term ? 'No matching files' : destination === 'favorites' ? 'No favorites yet' : album ? 'No files in this album' : destination === 'gallery' ? 'Your gallery is empty' : 'No files yet'}</h2>
-            <p>{term ? 'Try a different filename.' : destination === 'favorites' ? 'Tap the heart on a file to keep it here.' : 'Drop files here or import them from your device.'}</p>
+            <p>{term ? 'Try a different filename.' : destination === 'favorites' ? 'Use the heart on a file to keep it here.' : 'Import files from your device to get started.'}</p>
             {term ? <button className="button" onClick={() => setSearch('')}>Clear search</button>
               : destination !== 'favorites' && <button className="button primary" disabled={busy} onClick={() => fileInput.current?.click()}>Import files</button>}
           </div>

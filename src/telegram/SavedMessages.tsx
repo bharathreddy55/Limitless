@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, FileUp, Images, RefreshCw, Send } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, FileUp, Images, Infinity, LockKeyhole, RefreshCw, Search, Send, X } from 'lucide-react'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { folderPaths, formatSize, isMedia, type Folder } from '../library'
@@ -659,80 +659,107 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
   const favorite = (file: SavedFile) => organize([file.id], (record) => ({ ...record, favorite: !record.favorite }))
 
-  return <main className="saved-workspace">
-    <div className="saved-navigation">
-      <button className="back-link" onClick={onBack}><ArrowLeft size={17} /> Local library</button>
-      <span className="saved-origin"><Send size={15} aria-hidden="true" /> Telegram Production</span>
+  const navigation = <header className="saved-navigation">
+    <div className="brand"><span className="brand-icon"><Infinity size={23} aria-hidden="true" /></span> Limitless</div>
+    <button className="button saved-local-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" /> Local library</button>
+  </header>
+
+  if (!connected) return <main className="saved-workspace sign-in-workspace">
+    {navigation}
+    <div className="sign-in-layout">
+      <div className="sign-in-art">
+        <img src={`${import.meta.env.BASE_URL}demo/lake-boats.jpg`} alt="" width="1000" height="563" fetchPriority="high" />
+        <div className="sign-in-art-caption">
+          <span className="sign-in-art-icon"><Bookmark size={23} aria-hidden="true" /></span>
+          <p>Your Telegram<br className="sign-in-art-break" /> file library.</p>
+          <span>Browse Saved Messages and private subgroups in one library.</span>
+        </div>
+      </div>
+      <section className="sign-in-panel" aria-labelledby="sign-in-title">
+        <div className="sign-in-heading">
+          <span className="sign-in-service-icon"><Send size={21} aria-hidden="true" /></span>
+          <h1 id="sign-in-title">Sign in to Limitless</h1>
+        </div>
+        {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
+        {error && <p className="error banner saved-feedback" role="alert">{error}</p>}
+        {challenge ? <form className="saved-auth" key={challenge.kind} method="post" onSubmit={submitChallenge}>
+          <h2>{challenge.kind === 'code' ? 'Enter the Telegram code' : 'Two-step verification'}</h2>
+          <p>{challenge.kind === 'code' ? `Telegram reported code delivery via ${deliveries[challenge.delivery]}.` : 'Enter your Telegram two-step verification password.'}</p>
+          {challenge.kind === 'code'
+            ? <label>Sign-in code<input name="answer" inputMode="numeric" pattern="[0-9]+" autoComplete="one-time-code" required /></label>
+            : <label>Two-step verification password<input name="answer" type="password" autoComplete="off" required /></label>}
+          <div className="saved-actions"><button className="button primary" disabled={Boolean(busy)}>Verify and sign in</button>
+            <button className="button" type="button" onClick={signOut} disabled={Boolean(busy)}>Start over</button></div>
+        </form> : isNativeApp && (!device?.configured || device.savedSession) ? <section className="saved-auth">
+          {!device ? <p role="status">Checking {deviceName} setup…</p> : device.configured && device.savedSession ? <>
+            <h2>Continue with your saved sign-in</h2>
+            <div className="saved-actions">
+              <button className="button primary" disabled={Boolean(busy)} onClick={resumeSavedSession}>Resume saved sign-in</button>
+              <button className="button" disabled={Boolean(busy)} onClick={forgetSavedSession}>Forget saved sign-in</button>
+            </div>
+          </> : <>
+            <h2>Set up Telegram on this phone</h2>
+            <p>Choose your Limitless {deviceName} setup file once. Then sign in with your phone number and Telegram code.</p>
+            <div className="saved-actions"><label className="button primary saved-file-input">Choose {deviceName} setup file
+              <input className="sr-only" type="file" accept="application/json,.json" disabled={Boolean(busy)} onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (file) configureDevice(file)
+              }} />
+            </label></div>
+          </>}
+        </section> : <form className="saved-auth" method="post" onSubmit={requestCode}>
+          <p>Enter the phone number linked to your Telegram account. Telegram will send you a sign-in code.</p>
+          <div className="saved-phone-fields">
+            <div>
+              <label htmlFor="telegram-country">Country code</label>
+              <select id="telegram-country" value={country} autoComplete="country" onChange={(event) => setCountry(event.currentTarget.value as CountryCode)}>
+                {countries.map(({ country, name, code }) => <option key={country} value={country}>{name} (+{code})</option>)}
+              </select>
+            </div>
+            <label>Phone number<input name="phone" type="tel" autoComplete="tel-national" inputMode="tel" required /></label>
+          </div>
+          <button className="button primary sign-in-submit" disabled={Boolean(busy)}>Request sign-in code <ArrowRight size={18} aria-hidden="true" /></button>
+        </form>}
+        <p className="sign-in-note"><LockKeyhole size={16} aria-hidden="true" /> Your Telegram files stay in your account.</p>
+      </section>
     </div>
+  </main>
+
+  return <main className="saved-workspace">
+    {navigation}
     <div className="page-head saved-heading">
-      <div><h1>{connected ? sourceName : 'Sign in to Limitless'}</h1>{connected && <p>{items.length} loaded from {sourceDescription}</p>}</div>
-      {connected && <div className="saved-actions">
-        <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} /> Refresh</button>
+      <div className="saved-heading-title">
+        <span className="saved-heading-icon"><Bookmark size={25} aria-hidden="true" /></span>
+        <div>
+          <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
+          <h1>{sourceName}</h1>
+          <p>{items.length} loaded from {sourceDescription}</p>
+        </div>
+      </div>
+      <div className="saved-actions">
+        <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
         <button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button>
         <button className="button" onClick={signOut} disabled={Boolean(busy)}>Sign out</button>
-      </div>}
+      </div>
     </div>
-
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
     {error && !selected && <p className="error banner saved-feedback" role="alert">{error}</p>}
-    {!connected ? challenge ? <form className="saved-card saved-auth" key={challenge.kind} method="post" onSubmit={submitChallenge}>
-      <h2>{challenge.kind === 'code' ? 'Enter the Telegram code' : 'Two-step verification'}</h2>
-      <p>{challenge.kind === 'code' ? `Telegram reported code delivery via ${deliveries[challenge.delivery]}.` : 'Enter your Telegram two-step verification password.'}</p>
-      {challenge.kind === 'code'
-        ? <label>Sign-in code<input name="answer" inputMode="numeric" pattern="[0-9]+" autoComplete="one-time-code" required /></label>
-        : <label>Two-step verification password<input name="answer" type="password" autoComplete="off" required /></label>}
-      <div className="saved-actions"><button className="button primary" disabled={Boolean(busy)}>Verify and sign in</button>
-        <button className="button" type="button" onClick={signOut} disabled={Boolean(busy)}>Start over</button></div>
-    </form> : isNativeApp && (!device?.configured || device.savedSession) ? <section className="saved-card saved-auth">
-      {!device ? <p role="status">Checking {deviceName} setup…</p> : device.configured && device.savedSession ? <>
-        <h2>Continue with your saved sign-in</h2>
-        <div className="saved-actions">
-          <button className="button primary" disabled={Boolean(busy)} onClick={resumeSavedSession}>Resume saved sign-in</button>
-          <button className="button" disabled={Boolean(busy)} onClick={forgetSavedSession}>Forget saved sign-in</button>
-        </div>
-      </> : <>
-        <h2>Set up Telegram on this phone</h2>
-        <p>Choose your Limitless {deviceName} setup file once. Then sign in with your phone number and Telegram code.</p>
-        <div className="saved-actions"><label className="button saved-file-input">Choose {deviceName} setup file
-          <input className="sr-only" type="file" accept="application/json,.json" disabled={Boolean(busy)} onChange={(event) => {
-            const file = event.currentTarget.files?.[0]
-            event.currentTarget.value = ''
-            if (file) configureDevice(file)
-          }} />
-        </label></div>
-      </>}
-    </section> : <form className="saved-card saved-auth" method="post" onSubmit={requestCode}>
-      <h2>Continue with Telegram</h2>
-      <p>Sign in once to open your Saved Messages and subgroup chats in Limitless.</p>
-      <div className="saved-phone-fields">
-        <div>
-          <label htmlFor="telegram-country">Country code</label>
-          <select id="telegram-country" value={country} autoComplete="country" onChange={(event) => setCountry(event.currentTarget.value as CountryCode)}>
-            {countries.map(({ country, name, code }) => <option key={country} value={country}>{name} (+{code})</option>)}
-          </select>
-        </div>
-        <label>Phone number<input name="phone" type="tel" autoComplete="tel-national" required /></label>
-      </div>
-      <div><button className="button primary" disabled={Boolean(busy)}>Request sign-in code</button></div>
-    </form> : <>
-      <SubgroupSettings folders={folders} groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
-      <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
-        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
-        onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
-        onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
-      {archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
-        <label htmlFor="telegram-chat">Telegram chat</label>
-        <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
-          <option value="">Saved Messages</option>
-          {folders.map((folder) => {
-            const archived = archivedByAlbum.get(folder.id)
-            return archived && <optgroup key={folder.id} label={paths.get(folder.id)}>
-              {archived.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-            </optgroup>
-          })}
-        </select>
-      </div>}
-      <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
+    {archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
+      <label htmlFor="telegram-chat">Telegram chat</label>
+      <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
+        <option value="">Saved Messages</option>
+        {folders.map((folder) => {
+          const archived = archivedByAlbum.get(folder.id)
+          return archived && <optgroup key={folder.id} label={paths.get(folder.id)}>
+            {archived.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </optgroup>
+        })}
+      </select>
+    </div>}
+    <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
+      <div className="saved-transfer-title">
+        <span className="saved-transfer-icon"><FileUp size={21} aria-hidden="true" /></span>
         <div>
           <h2>{job?.state === 'ready' ? 'Review upload' : job?.name ?? 'Send files'}</h2>
           <p>{job ? formatSize(job.file.size) + (job.state === 'sending' && queue?.progress === 100 ? ' · Waiting for Telegram to confirm' : '')
@@ -741,81 +768,93 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
             ? 'Possible duplicates. Some files share a name and size with another selected file or a loaded file in this chat.'
             : 'Possible duplicate. A loaded file in this chat has the same name and size.'}</p>}
         </div>
-        <input ref={picker} type="file" multiple hidden onChange={(event) => {
-          stageFiles(event.currentTarget.files)
-          event.currentTarget.value = ''
-        }} />
-        {!multipleUploads && job?.state === 'ready' && <UploadFilename job={job} label="Filename"
-          disabled={Boolean(busy)} onChange={(name) => renameUpload(0, name)} />}
-        {!queue || !job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose files</button>
-          : job.state === 'sending' ? <div className="saved-progress">
-            <progress aria-label="Upload progress" max={100} value={queue.progress} />
-            {uploaded > 0 && uploaded < job.file.size &&
-              <button className="button" onClick={() => sendAbort.current?.abort(pausedUpload)}>Pause upload</button>}
-            <button className="button" onClick={() => sendAbort.current?.abort()}>Cancel upload</button>
-          </div> : <div className="saved-actions">
-            {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
-              {multipleUploads ? `Send ${queue.jobs.length} files${possibleDuplicate ? ' anyway' : ''} to` : possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
-            </button>}
-            {job.state === 'ready' && <button className="button" disabled={Boolean(busy)} onClick={() => picker.current?.click()}>Add more files</button>}
-            {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
-              {uploaded ? 'Resume upload' : 'Retry same transfer'}
-            </button>}
-            {job.state === 'uncertain' && queue.index + 1 < queue.jobs.length &&
-              <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index + 1)}>Continue with remaining files</button>}
-            <button className="button" disabled={Boolean(busy)} onClick={() => {
-              setQueue(undefined); setError(''); setNotice('')
-            }}>{job.state === 'confirmed' ? 'Done' : 'Dismiss'}</button>
-          </div>}
-        {multipleUploads && queue && <details className="saved-upload-queue" open={job?.state === 'ready'}>
-          <summary>{queue.jobs.filter((item) => item.state === 'confirmed').length} of {queue.jobs.length} files confirmed</summary>
-          <ol>
-            {queue.jobs.map((item, index) => <li key={`${item.id.low}:${item.id.high}`}>
-              {item.state === 'ready' && <div className="saved-upload-row">
-                <UploadFilename job={item} label={`Filename for ${item.file.name}`}
-                  disabled={Boolean(busy)} onChange={(name) => renameUpload(index, name)} />
-                {job?.state === 'ready' && <button className="button" disabled={Boolean(busy)}
-                  aria-label={`Remove ${uploadName(item) || item.file.name} from upload`} onClick={() => removeUpload(item.id)}>Remove</button>}
-              </div>}
-              {item.state === 'ready' ? '' : `${item.name} · `}{formatSize(item.file.size)} · {uploadStateLabel[item.state]}
-            </li>)}
-          </ol>
-        </details>}
-      </section>
-
-      <div className="saved-tools">
-        <input type="search" placeholder="Search loaded files" aria-label={`Search ${sourceName}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-        <button className="button" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}>Search linked chats</button>
-        <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
-          <option value="all">All files</option><option value="favorites">Favorites</option>
-          {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
-        </select></label>
-        {tags.length > 0 && <label>Tag <select aria-label="Filter by tag" value={tagFilter} onChange={(event) => setTagFilter(event.currentTarget.value)}>
-          <option value="">All tags</option>
-          {tags.map((tag) => <option key={tag}>{tag}</option>)}
-        </select></label>}
-        {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
       </div>
-      {batch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
-        download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
-        onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
-        onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
-        onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
-        onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
-      {media.length > 0 && client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite}
-        renderThumbnail={(file) => <SavedThumbnail session={client} file={file} />} />}
-      {documents.length > 0 && <section className="documents saved-documents">
-        {media.length > 0 && <h2>Other files</h2>}
-        <FileList files={documents} folders={folders} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite} />
-      </section>}
-      {visible.length === 0 && <div className="empty">
-        <span className="empty-icon"><Images size={25} aria-hidden="true" /></span>
-        <h2>{term || tagFilter || filter !== 'all' ? 'No matching files' : 'No files on this page'}</h2>
-        {offset && <p>Older messages may contain more files.</p>}
-      </div>}
-      {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
-    </>}
+      <input ref={picker} type="file" multiple hidden onChange={(event) => {
+        stageFiles(event.currentTarget.files)
+        event.currentTarget.value = ''
+      }} />
+      {!multipleUploads && job?.state === 'ready' && <UploadFilename job={job} label="Filename"
+        disabled={Boolean(busy)} onChange={(name) => renameUpload(0, name)} />}
+      {!queue || !job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose files</button>
+        : job.state === 'sending' ? <div className="saved-progress">
+          <progress aria-label="Upload progress" max={100} value={queue.progress} />
+          {uploaded > 0 && uploaded < job.file.size &&
+            <button className="button" onClick={() => sendAbort.current?.abort(pausedUpload)}>Pause upload</button>}
+          <button className="button" onClick={() => sendAbort.current?.abort()}>Cancel upload</button>
+        </div> : <div className="saved-actions">
+          {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
+            {multipleUploads ? `Send ${queue.jobs.length} files${possibleDuplicate ? ' anyway' : ''} to` : possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
+          </button>}
+          {job.state === 'ready' && <button className="button" disabled={Boolean(busy)} onClick={() => picker.current?.click()}>Add more files</button>}
+          {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
+            {uploaded ? 'Resume upload' : 'Retry same transfer'}
+          </button>}
+          {job.state === 'uncertain' && queue.index + 1 < queue.jobs.length &&
+            <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index + 1)}>Continue with remaining files</button>}
+          <button className="button" disabled={Boolean(busy)} onClick={() => {
+            setQueue(undefined); setError(''); setNotice('')
+          }}>{job.state === 'confirmed' ? 'Done' : 'Dismiss'}</button>
+        </div>}
+      {multipleUploads && queue && <details className="saved-upload-queue" open={job?.state === 'ready'}>
+        <summary>{queue.jobs.filter((item) => item.state === 'confirmed').length} of {queue.jobs.length} files confirmed</summary>
+        <ol>
+          {queue.jobs.map((item, index) => <li key={`${item.id.low}:${item.id.high}`}>
+            {item.state === 'ready' && <div className="saved-upload-row">
+              <UploadFilename job={item} label={`Filename for ${item.file.name}`}
+                disabled={Boolean(busy)} onChange={(name) => renameUpload(index, name)} />
+              {job?.state === 'ready' && <button className="button" disabled={Boolean(busy)}
+                aria-label={`Remove ${uploadName(item) || item.file.name} from upload`} onClick={() => removeUpload(item.id)}>Remove</button>}
+            </div>}
+            {item.state === 'ready' ? '' : `${item.name} · `}{formatSize(item.file.size)} · {uploadStateLabel[item.state]}
+          </li>)}
+        </ol>
+      </details>}
+    </section>
 
+    <div className="saved-tools saved-filters">
+      <div className="search saved-search">
+        <Search size={19} aria-hidden="true" />
+        <input type="search" placeholder="Search loaded files" aria-label={`Search ${sourceName}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
+        {search && <button className="icon-button" aria-label="Clear loaded-file search" onClick={() => setSearch('')}><X size={17} aria-hidden="true" /></button>}
+      </div>
+      <button className="button" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}>Search linked chats</button>
+      <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
+        <option value="all">All files</option><option value="favorites">Favorites</option>
+        {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
+      </select></label>
+      {tags.length > 0 && <label>Tag <select aria-label="Filter by tag" value={tagFilter} onChange={(event) => setTagFilter(event.currentTarget.value)}>
+        <option value="">All tags</option>
+        {tags.map((tag) => <option key={tag}>{tag}</option>)}
+      </select></label>}
+      {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
+    </div>
+    <div className="saved-management">
+      <SubgroupSettings folders={folders} groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
+      <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
+        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
+        onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
+        onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
+    </div>
+    {batch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
+      download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
+      onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
+      onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
+      onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
+      onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
+    {media.length > 0 && client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite}
+      renderThumbnail={(file) => <SavedThumbnail session={client} file={file} />} />}
+    {documents.length > 0 && <section className="documents saved-documents">
+      {media.length > 0 && <h2>Other files</h2>}
+      <FileList files={documents} folders={folders} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite} />
+    </section>}
+    {visible.length === 0 && <div className="empty">
+      <span className="empty-icon"><Images size={25} aria-hidden="true" /></span>
+      <h2>{term || tagFilter || filter !== 'all' ? 'No matching files' : 'No files on this page'}</h2>
+      {term || tagFilter || filter !== 'all'
+        ? <button className="button" onClick={() => { setSearch(''); setFilter('all'); setTagFilter('') }}>Clear filters</button>
+        : <p>{offset ? 'Older messages may contain more files.' : 'Choose files above to add the first attachment to this chat.'}</p>}
+    </div>}
+    {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
