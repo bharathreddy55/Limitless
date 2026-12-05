@@ -86,7 +86,26 @@ async function write(store: Store, operation: (store: IDBObjectStore) => void) {
 export const addFiles = (files: LibraryFile[]) => write('files', (store) => files.forEach((file) => store.add(file)))
 export const putFile = (file: LibraryFile) => write('files', (store) => store.put(file))
 export const removeFile = (id: string) => write('files', (store) => store.delete(id))
-export const addFolder = (folder: Folder) => write('folders', (store) => store.add(folder))
+const albumNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+export async function addFolder(folder: Folder, telegramAccount?: number) {
+  const db = await openDatabase()
+  const tx = db.transaction(telegramAccount === undefined ? ['folders'] : ['folders', 'preferences'], 'readwrite')
+  const done = committed(tx)
+  const folders = tx.objectStore('folders')
+  const existing = folders.getAll()
+  let added = false
+  existing.onsuccess = () => {
+    const siblings: Folder[] = existing.result
+    if (siblings.some((item) => (item.parentId ?? null) === (folder.parentId ?? null)
+      && albumNameOrder.compare(item.name, folder.name) === 0)) return
+    folders.add(folder)
+    if (telegramAccount !== undefined) tx.objectStore('preferences').add(folder.id, albumPrefix(telegramAccount) + folder.id)
+    added = true
+  }
+  await done
+  return added
+}
 export const putTheme = (theme: Theme) => write('preferences', (store) => store.put(theme, 'theme'))
 
 export type TelegramMetadata = { id: string; folderId: string | null; favorite: boolean; tags?: string[] }
@@ -97,10 +116,11 @@ export type TelegramSubgroup = { id: string; albumId: string; name: string } & (
   | { state: 'created' | 'archived'; title: string; peer: TelegramChatAddress }
 )
 
-export type TelegramIndexData = { folders: Folder[]; metadata: TelegramMetadata[]; subgroups: TelegramSubgroup[] }
+export type TelegramIndexData = { folders: Folder[]; albumIds: string[]; metadata: TelegramMetadata[]; subgroups: TelegramSubgroup[] }
 
 const metadataPrefix = (account: number) => `telegram:${account}:`
 const subgroupPrefix = (account: number) => `telegram-subgroup:${account}:`
+const albumPrefix = (account: number) => `telegram-album:${account}:`
 const range = (prefix: string) => IDBKeyRange.bound(prefix, prefix + '\uffff')
 
 export function telegramMessageLocation(account: number, id: string) {
@@ -179,6 +199,7 @@ function readIndexStores(tx: IDBTransaction, account: number) {
   const prefs = tx.objectStore('preferences')
   return {
     folders: tx.objectStore('folders').getAll(),
+    albumIds: prefs.getAll(range(albumPrefix(account))),
     metadata: prefs.getAll(range(metadataPrefix(account))),
     subgroups: prefs.getAll(range(subgroupPrefix(account))),
   }
@@ -190,7 +211,7 @@ export async function readTelegramIndex(account: number): Promise<TelegramIndexD
   const done = committed(tx)
   const rows = readIndexStores(tx, account)
   await done
-  return { folders: rows.folders.result, metadata: rows.metadata.result, subgroups: rows.subgroups.result }
+  return { folders: rows.folders.result, albumIds: rows.albumIds.result, metadata: rows.metadata.result, subgroups: rows.subgroups.result }
 }
 
 export async function restoreTelegramIndex(account: number, backup: TelegramIndexData) {
@@ -222,6 +243,10 @@ export async function restoreTelegramIndex(account: number, backup: TelegramInde
       remap.set(original.id, folder.id)
       folderStore.add(folder)
       addedFolders.push(folder)
+    }
+    for (const id of backup.albumIds) {
+      const destination = remap.get(id)!
+      prefs.put(destination, albumPrefix(account) + destination)
     }
     const existingGroups: TelegramSubgroup[] = rows.subgroups.result
     const keys = new Set(existingGroups.map((group) => subgroupKey(account, group)))

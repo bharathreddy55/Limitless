@@ -126,13 +126,12 @@ export function App() {
 
   function createFolder(name: string) {
     if (!library || !name) return
-    if (library.folders.some((folder) => (folder.parentId ?? null) === albumId && fileNameOrder.compare(folder.name, name) === 0)) {
-      setError('An album with that name already exists here.')
-      return
-    }
     const folder = makeFolder(name, library.folders.length, albumId)
     void save(async () => {
-      await addFolder(folder)
+      if (!await addFolder(folder)) {
+        setError('An album with that name already exists here.')
+        return
+      }
       setLibrary((current) => current && { ...current, folders: [...current.folders, folder] })
       closeDialog()
       navigate('albums', folder.id)
@@ -211,7 +210,7 @@ export function App() {
     <>
     <div hidden={!showTelegram}>
       <Suspense fallback={<p className="loading" role="status">Opening Limitless…</p>}>
-        <SavedMessages folders={folders} onBack={() => setShowTelegram(false)} onFoldersRestored={(added) => {
+        <SavedMessages folders={folders} onBack={() => setShowTelegram(false)} onFoldersChanged={(added) => {
           setLibrary((current) => current && {
             ...current,
             folders: [...new Map([...current.folders, ...added].map((folder) => [folder.id, folder])).values()],

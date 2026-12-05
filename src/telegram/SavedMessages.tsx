@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, ArrowRight, Bookmark, FileUp, FolderOpen, Images, Infinity, LockKeyhole, RefreshCw, Search, Send, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, FileUp, FolderOpen, Images, Infinity, LockKeyhole, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
+import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
-import { folderPaths, formatSize, isMedia, type Folder } from '../library'
-import { addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
+import { folderPaths, formatSize, isMedia, makeFolder, type Folder } from '../library'
+import { addFolder, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
   updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { describeFailure, isExpiredTelegramSession, TelegramError } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
@@ -82,10 +83,10 @@ function UploadFilename({ job, label, disabled, onChange }: {
   </div>
 }
 
-export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
+export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   folders: Folder[]
   onBack: () => void
-  onFoldersRestored: (folders: Folder[]) => void
+  onFoldersChanged: (folders: Folder[]) => void
 }) {
   const session = useRef<SavedSession | null>(null)
   const pending = useRef(false)
@@ -101,6 +102,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const [groups, setGroups] = useState<TelegramSubgroup[]>([])
   const [sourceId, setSourceId] = useState<string>()
   const [albumId, setAlbumId] = useState<string | null>(null)
+  const [albumIds, setAlbumIds] = useState<string[]>([])
+  const [creatingAlbum, setCreatingAlbum] = useState(false)
   const [offset, setOffset] = useState<HistoryOffset>()
   const [queue, setQueue] = useState<UploadQueue>()
   const [selection, setSelection] = useState<string>()
@@ -172,9 +175,11 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
 
   async function refreshOrganization(account: number) {
-    const [local, links] = await Promise.all([readTelegramMetadata(account), readTelegramSubgroups(account)])
-    setMetadata(local)
-    setGroups(links)
+    const index = await readTelegramIndex(account)
+    onFoldersChanged(index.folders)
+    setAlbumIds(index.albumIds)
+    setMetadata(index.metadata)
+    setGroups(index.subgroups)
   }
 
   async function onAuthorized(client: SavedSession) {
@@ -289,6 +294,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     setGroups([])
     setSourceId(undefined)
     setAlbumId(null)
+    setAlbumIds([])
+    setCreatingAlbum(false)
     setOffset(undefined)
     setSelection(undefined)
     setLinkedSearch(false)
@@ -364,6 +371,22 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     setNotice('')
     setError('')
     window.scrollTo(0, 0)
+  }
+
+  function createAlbum(name: string) {
+    const client = session.current
+    if (!client || !name) return
+    void run('Creating album…', 'Could not create this album. Try again.', async () => {
+      const folder = makeFolder(name, folders.length, albumId)
+      if (!await addFolder(folder, client.accountId)) {
+        throw new TelegramError('An album with that name already exists here.')
+      }
+      onFoldersChanged([folder])
+      setAlbumIds((ids) => [...ids, folder.id])
+      setCreatingAlbum(false)
+      setAlbumId(folder.id)
+      window.scrollTo(0, 0)
+    })
   }
 
   function changeSource(id: string) {
@@ -522,10 +545,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     if (!client || !backup) return
     void run('Restoring backup…', 'Could not restore organization from the backup.', async () => {
       const result = await restoreTelegramIndex(client.accountId, backup)
-      const restored = await readTelegramIndex(client.accountId)
-      onFoldersRestored(restored.folders)
-      setMetadata(restored.metadata)
-      setGroups(restored.subgroups)
+      await refreshOrganization(client.accountId)
       setBackup(undefined)
       setNotice(`Restored ${result.addedFolders.length} albums and ${result.importedCount} records. ${result.skipped} records skipped.`)
     })
@@ -778,6 +798,10 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
         </div>
       </div>
       <div className="saved-actions">
+        {browsingAlbums && <button className="button primary saved-new-album"
+          disabled={Boolean(busy)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
+          <Plus size={18} aria-hidden="true" /> {album ? 'New child album' : 'New album'}
+        </button>}
         {browsingAlbums && <button className="button saved-linked-search" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}><Search size={17} aria-hidden="true" /> Search linked chats</button>}
         <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
         <button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button>
@@ -785,8 +809,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       </div>
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
-    {error && !selected && <p className="error banner saved-feedback" role="alert">{error}</p>}
-    {browsingAlbums ? <TelegramAlbums album={album} folders={folders} groups={groups} busy={Boolean(busy)}
+    {error && !selected && !creatingAlbum && <p className="error banner saved-feedback" role="alert">{error}</p>}
+    {browsingAlbums ? <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} busy={Boolean(busy)}
       onAlbum={openAlbums} onChat={changeSource} /> : <>
     {archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
       <label htmlFor="telegram-chat">Telegram chat</label>
@@ -873,7 +897,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     </div>
     </>}
     <div className="saved-management">
-      <SubgroupSettings folders={folders} groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
+      <SubgroupSettings folders={folders} preferredAlbumId={browsingAlbums ? album?.id : undefined}
+        groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
       <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
         onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
         onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
@@ -903,6 +928,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     </>}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
+    {creatingAlbum && <FolderForm parentName={album?.name} busy={Boolean(busy)} error={error} onCreate={createAlbum}
+      onClose={() => { if (!pending.current) { setCreatingAlbum(false); setError('') } }} />}
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
       organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setLinkedSelection(undefined); setError('') }}
       onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }), selectedDefaultFolder)}

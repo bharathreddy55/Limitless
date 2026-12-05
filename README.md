@@ -73,7 +73,7 @@ For uploads over 10 MiB and up to 100 MiB, **Pause upload** preserves the parts 
 
 ### Use private Telegram chats for subgroups
 
-While signed in to Telegram in Limitless, open **Telegram subgroups**, select an existing album, and enter a subgroup name. **Add subgroup** saves the setup in this browser, creates a private group under your Telegram account, and moves it to **Archived Chats**. Its Telegram title uses `Album · Subgroup`. Repeat for as many subgroups as you need, subject to Telegram’s group and rate limits.
+Choose **New album** in **Telegram albums**, or **New child album** inside an album. The new album appears immediately, even while empty, and is included in your organization backup. Open **Telegram subgroups** and enter a subgroup name. **Add subgroup** saves the setup in this browser, creates a private group under your Telegram account, and moves it to **Archived Chats**. Its Telegram title uses `Album · Subgroup`. Repeat for as many subgroups as you need, subject to Telegram’s group and rate limits.
 
 Open an album and then a subgroup from **Telegram albums**. Once inside a chat, the **Telegram chat** menu lets you switch chats directly. In Telegram, open **Archived Chats** and find the group by title to manage its files. If you change the group’s files in Telegram, refresh the subgroup in Limitless. You can also use **Open in Telegram** in a subgroup file’s details. The album-to-chat links are stored in the current browser profile for your Telegram account.
 

@@ -107,13 +107,14 @@ function readIndex(value: unknown, accountId: number): TelegramIndexData {
     return { id: key, folderId: file.folderId === null ? null : folderId(file.folderId), favorite: file.favorite, tags: parseTags(tags.join(',')) }
   })
 
-  return { folders: [...folders.values()], subgroups, metadata }
+  const albumIds = input.albumIds === undefined ? [] : [...new Set(list(input.albumIds).map(folderId))]
+  return { folders: [...folders.values()], albumIds, subgroups, metadata }
 }
 
 export function createIndexBackup(accountId: number, data: TelegramIndexData) {
   const folders = new Map(data.folders.map((folder) => [folder.id, folder]))
   const included = new Map<string, Folder>()
-  for (const folderId of [...data.metadata.map((file) => file.folderId), ...data.subgroups.map((group) => group.albumId)]) {
+  for (const folderId of [...data.albumIds, ...data.metadata.map((file) => file.folderId), ...data.subgroups.map((group) => group.albumId)]) {
     let current = folders.get(folderId ?? '')
     while (current && !included.has(current.id)) {
       included.set(current.id, current)

@@ -10,8 +10,9 @@ const stateText = {
 }
 const actions = { draft: 'Set up chat', pending: 'Find created chat', created: 'Archive chat' }
 
-export function SubgroupSettings({ folders, groups, disabled, onAdd, onRetry }: {
+export function SubgroupSettings({ folders, preferredAlbumId, groups, disabled, onAdd, onRetry }: {
   folders: Folder[]
+  preferredAlbumId?: string
   groups: TelegramSubgroup[]
   disabled: boolean
   onAdd: (albumId: string, name: string) => Promise<boolean>
@@ -33,12 +34,12 @@ export function SubgroupSettings({ folders, groups, disabled, onAdd, onRetry }: 
     <summary>Telegram subgroups</summary>
     <p>Adding a subgroup creates a private chat in your Telegram account and archives it automatically.</p>
     {folders.length ? <form className="saved-subgroup-form" onSubmit={add}>
-      <label>Parent album<select name="album" required disabled={disabled}>
+      <label>Parent album<select key={preferredAlbumId} name="album" defaultValue={preferredAlbumId} required disabled={disabled}>
         {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
       </select></label>
       <label>Subgroup name<input name="name" maxLength={60} required disabled={disabled} /></label>
       <button className="button" disabled={disabled}>Add subgroup</button>
-    </form> : <p>Create an album in the local library to get started.</p>}
+    </form> : <p>Create an album to get started.</p>}
     {groups.length > 0 && <ul className="saved-subgroup-list">
       {groups.map((group) => {
         const folder = byId.get(group.albumId)
