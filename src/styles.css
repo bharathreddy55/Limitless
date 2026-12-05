@@ -190,6 +190,7 @@ h1, h2, p { margin: 0; }
 .col-date { width: 18%; }
 .col-size { width: 12%; }
 .col-action { width: 4.5rem; }
+.file-list .col-action { padding-inline: .25rem; text-align: center; }
 
 .empty {
   display: grid; justify-items: center; align-content: center; gap: .65rem; min-height: 18rem;
