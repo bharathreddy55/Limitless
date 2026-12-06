@@ -2,6 +2,18 @@
 
 Limitless manages files in Telegram Saved Messages and linked private subgroups. The web, Android, and iOS apps share the file manager. The mobile apps add native file picking, saving, sharing, and saved sign-in.
 
+## Open or install Limitless
+
+| Platform | Access |
+| --- | --- |
+| Web | [Open the Limitless web app](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) · Protected Preview for invited testers |
+| Android | [Build and install the private beta APK](#build-and-install-the-private-android-beta) |
+| iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
+
+The Android beta is available as a privately built APK. The iOS project can be installed from Xcode on a device signed by your Apple team.
+
+## Get started
+
 The local file manager includes a date-grouped photo and video gallery, albums, a file list, favorites, search, multi-file import, previews, and downloads. Files and appearance preferences are saved in IndexedDB for the browser profile and address you use.
 
 On Chrome, sign in once and open the same Limitless address in another tab or window in that profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open. Signing out in one tab signs out the others. Incognito windows and different Preview addresses have separate sign-ins.
