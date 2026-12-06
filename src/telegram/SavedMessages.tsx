@@ -7,7 +7,7 @@ import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNative
 import { folderPaths, formatSize, isMedia, makeFolder, type Folder } from '../library'
 import { addFolder, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
   updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
-import { describeFailure, isExpiredTelegramSession, TelegramError } from './connection'
+import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
 import { BatchDownload } from './BatchDownload'
@@ -21,7 +21,7 @@ import { checkBackupPassphrase, encryptIndexBackup, openEncryptedIndex } from '.
 import './saved.css'
 
 type Challenge =
-  | { kind: 'code'; delivery: 'app' | 'sms' | 'call' | 'email' }
+  | CodeChallenge
   | { kind: 'password' }
 type Job = {
   id: UploadId
@@ -39,7 +39,18 @@ const uploadStateLabel: Record<Job['state'], string> = {
   cancelled: 'Cancelled', confirmed: 'Confirmed', uncertain: 'Check in Telegram',
 }
 
-const deliveries = { app: 'your signed-in Telegram app', sms: 'SMS', call: 'a phone call', email: 'email' }
+function RetryCode({ retryAt, busy, onRetry }: { retryAt: number; busy: boolean; onRetry: () => void }) {
+  const [now, setNow] = useState(Date.now)
+  const seconds = Math.max(0, Math.ceil((retryAt - now) / 1000))
+  useEffect(() => {
+    if (!seconds) return
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000)
+    return () => window.clearTimeout(timer)
+  }, [seconds, retryAt])
+  return <button className="button" type="button" disabled={busy || seconds > 0} onClick={onRetry}>
+    {seconds ? `Request another code in ${seconds}s` : 'Request another code'}
+  </button>
+}
 const rpcFailure = (reason: unknown, fallback: string) => describeFailure(reason, fallback, 'production')
 const subgroupFailure = 'Could not finish subgroup setup. If the subgroup was added, use the action next to it to continue.'
 const regionNames = new Intl.DisplayNames('en', { type: 'region' })
@@ -778,11 +789,21 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
         {error && <p className="error banner saved-feedback" role="alert">{error}</p>}
         {challenge ? <form className="saved-auth" key={challenge.kind} method="post" onSubmit={submitChallenge}>
           <h2>{challenge.kind === 'code' ? 'Enter the Telegram code' : 'Two-step verification'}</h2>
-          <p>{challenge.kind === 'code' ? `Telegram reported code delivery via ${deliveries[challenge.delivery]}.` : 'Enter your Telegram two-step verification password.'}</p>
+          <p>{challenge.kind === 'code' ? codeInstructions[challenge.delivery] : 'Enter your Telegram two-step verification password.'}</p>
+          {challenge.kind === 'code' && challenge.delivery === 'missed_call' && Boolean(challenge.length) && <p>Use the last {challenge.length} digits.</p>}
+          {challenge.kind === 'code' && challenge.retryAt === undefined && <p>Telegram hasn’t offered another delivery method for this request.</p>}
           {challenge.kind === 'code'
-            ? <label>Sign-in code<input ref={answerField} name="answer" inputMode="numeric" pattern="[0-9]+" autoComplete="one-time-code" required /></label>
+            ? <label>Sign-in code<input ref={answerField} name="answer" inputMode={challenge.delivery.startsWith('sms_') ? 'text' : 'numeric'} autoComplete="one-time-code" required /></label>
             : <label>Two-step verification password<input ref={answerField} name="answer" type="password" autoComplete="current-password" required /></label>}
           <div className="saved-actions"><button className="button primary" disabled={Boolean(busy)}>Verify and sign in</button>
+            {challenge.kind === 'code' && challenge.retryAt !== undefined && <RetryCode key={challenge.retryAt} retryAt={challenge.retryAt} busy={Boolean(busy)} onRetry={() => {
+              const client = session.current
+              if (client) void run('Requesting another code…', 'Could not request another code.', async () => {
+                const next = await client.resendCode()
+                if (answerField.current) answerField.current.value = ''
+                setChallenge(next)
+              })
+            }} />}
             <button className="button" type="button" onClick={signOut} disabled={Boolean(busy)}>Start over</button></div>
         </form> : isNativeApp && (!device?.configured || device.savedSession) ? <section className="saved-auth">
           {!device ? <p role="status">Checking {deviceName} setup…</p> : device.configured && device.savedSession ? <>

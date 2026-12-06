@@ -76,3 +76,5 @@ Record the device, Android and WebView versions, viewport or font scale, build, 
 - [ ] Measure cold/warm startup, frame jank, memory, CPU, network and battery during a representative photo transfer. Record device and measurement conditions.
 - [ ] On the protected Preview, test a real Telegram code, a reconnect and both download formats. Check Safari and Firefox, desktop screen-reader navigation and 200% text scaling.
 - [ ] Measure web field LCP, INP and CLS with representative libraries and networks. Record a large local library open and a sustained transfer. iOS app testing remains deferred.
+
+- [ ] Protected web Preview sign-in recovery. Confirm the displayed delivery location matches your Telegram account. If Telegram offers another method, wait for the timer, request one replacement code and verify that the newest code opens your albums. Record the delivery method and result only.

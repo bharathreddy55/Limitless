@@ -4,13 +4,13 @@ import { Capacitor } from '@capacitor/core'
 import { FlaskConical, Infinity, ShieldAlert } from 'lucide-react'
 import { createSession, describeFailure, sampleSizes, type HistoryOffset, type SampleSize, type Session, type TelegramEnvironment, type TestFile, type Upload } from './client'
 import { readPilotRecord, type PilotRecord } from './pilot-record'
+import { codeInstructions, type CodeChallenge } from '../telegram/connection'
 import '../styles.css'
 import './styles.css'
 
 const sizeLabels = { 1024: '1 KiB', 65536: '64 KiB', 262144: '256 KiB' }
-type Challenge = { phone: string; kind: 'code'; delivery: 'app' | 'sms' | 'call' | 'email' }
+type Challenge = ({ phone: string } & CodeChallenge)
   | { phone: string; kind: 'password' }
-const codeDelivery = { app: 'your signed-in Telegram app', sms: 'SMS', call: 'a phone call', email: 'email' }
 const maskedPhone = (phone: string) => `•••• ${phone.replace(/\D/g, '').slice(-4)}`
 
 function Lab({ environment }: { environment: TelegramEnvironment }) {
@@ -241,11 +241,11 @@ function Lab({ environment }: { environment: TelegramEnvironment }) {
     {!phone ? challenge ? <form className="lab-panel" key={challenge.kind} method="post" onSubmit={submitChallenge}>
       <h2>{challenge.kind === 'code' ? production ? 'Enter the Telegram code' : 'Enter the test code' : 'Enter the two-step verification password'}</h2>
       <p className="lab-muted">{challenge.kind === 'code'
-        ? `Telegram reported code delivery via ${codeDelivery[challenge.delivery]}. Enter the code for ${maskedPhone(challenge.phone)}.`
+        ? `${codeInstructions[challenge.delivery]} Enter the code for ${maskedPhone(challenge.phone)}.`
         : 'Use the two-step verification password for the account you’re signing in to.'}</p>
       <div className="lab-fields">
         {challenge.kind === 'code'
-          ? <label>{production ? 'Telegram sign-in code' : 'Test sign-in code'}<input name="answer" inputMode="numeric" pattern="[0-9]+" autoComplete="one-time-code" required /></label>
+          ? <label>{production ? 'Telegram sign-in code' : 'Test sign-in code'}<input name="answer" inputMode={challenge.delivery.startsWith('sms_') ? 'text' : 'numeric'} autoComplete="one-time-code" required /></label>
           : <label>Two-step verification password<input name="answer" type="password" autoComplete="off" required /></label>}
       </div>
       <div className="lab-row lab-controls">

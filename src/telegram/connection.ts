@@ -1,6 +1,23 @@
-import { MemoryStorage, MtTimeoutError, MtUnsupportedError, type TelegramClient, User, tl, type BaseTelegramClientOptions } from '@mtcute/web'
+import { MemoryStorage, MtTimeoutError, MtUnsupportedError, type SentCode, type TelegramClient, User, tl, type BaseTelegramClientOptions } from '@mtcute/web'
 
 export type TelegramEnvironment = 'test' | 'production'
+
+export const codeInstructions = {
+  app: 'Open Telegram on a device already signed in to this account. Look for the code in the verified Telegram service chat.',
+  sms: 'Check your text messages for the Telegram code.',
+  sms_word: 'Enter the word Telegram sent by text message.',
+  sms_phrase: 'Enter the phrase Telegram sent by text message.',
+  call: 'Answer the Telegram call and enter the code you hear.',
+  email: 'Check your Telegram login email, including the spam folder.',
+  missed_call: 'Enter the last digits of the phone number that called you.',
+  fragment: 'Check the code for your anonymous Telegram number on Fragment.',
+}
+
+export type CodeChallenge = { kind: 'code'; delivery: keyof typeof codeInstructions; retryAt?: number; length?: number }
+
+function isCodeDelivery(type: string): type is keyof typeof codeInstructions {
+  return Object.hasOwn(codeInstructions, type)
+}
 
 export class TelegramError extends Error {}
 class InvalidTelegramSession extends TelegramError {}
@@ -64,8 +81,19 @@ export function createConnection(Client: typeof TelegramClient, environment: Tel
     logLevel: 0,
     network,
   })
-  let challenge: { phone: string; phoneCodeHash: string } | undefined
+  let challenge: { phone: string; phoneCodeHash: string; retryAt?: number } | undefined
   let accountId: number | undefined
+
+  function acceptCode(phone: string, sent: SentCode): CodeChallenge {
+    const delivery = sent.type
+    if (!isCodeDelivery(delivery)) {
+      challenge = undefined
+      throw new TelegramError('Telegram requires another verification method. Open the official Telegram app, complete any account verification there, then try Limitless again.')
+    }
+    const retryAt = sent.nextType && sent.nextType !== 'none' ? Date.now() + sent.timeout * 1000 : undefined
+    challenge = { phone, phoneCodeHash: sent.phoneCodeHash, retryAt }
+    return { kind: 'code', delivery, retryAt, length: sent.length }
+  }
 
   async function verifySession() {
     const user = await client.getMe()
@@ -86,21 +114,24 @@ export function createConnection(Client: typeof TelegramClient, environment: Tel
           accountId = sent.id
           return { kind: 'signed-in' } as const
         }
-        if (sent.type !== 'sms' && sent.type !== 'app' && sent.type !== 'call' && sent.type !== 'email') {
-          throw new TelegramError('Telegram requested a sign-in method this page does not support.')
-        }
-        challenge = { phone, phoneCodeHash: sent.phoneCodeHash }
-        return { kind: 'code', delivery: sent.type } as const
+        return acceptCode(phone, sent)
       } catch (error) {
         if (tl.RpcError.is(error, 'SESSION_PASSWORD_NEEDED')) return { kind: 'password' } as const
         throw error
       }
     },
 
+    async resendCode() {
+      if (!challenge || challenge.retryAt === undefined || Date.now() < challenge.retryAt) throw new TelegramError('Telegram has not made another delivery method available yet.')
+      const { phone, phoneCodeHash } = challenge
+      const sent = await client.resendCode({ phone, phoneCodeHash, abortSignal: AbortSignal.timeout(20000) })
+      return acceptCode(phone, sent)
+    },
+
     async submitCode(phoneCode: string) {
       if (!challenge) throw new TelegramError('Request a sign-in code first.')
       try {
-        const user = await client.signIn({ ...challenge, phoneCode, abortSignal: AbortSignal.timeout(20000) })
+        const user = await client.signIn({ phone: challenge.phone, phoneCodeHash: challenge.phoneCodeHash, phoneCode, abortSignal: AbortSignal.timeout(20000) })
         accountId = user.id
         challenge = undefined
         return 'signed-in' as const
