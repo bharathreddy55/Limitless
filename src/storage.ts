@@ -1,4 +1,4 @@
-import { sampleLibrary, type Folder, type Library, type LibraryFile, type Theme } from './library'
+import { makeFolder, sampleFiles, sampleFolders, type Folder, type Library, type LibraryFile, type Theme } from './library'
 
 const stores = ['files', 'folders', 'preferences'] as const
 type Store = typeof stores[number]
@@ -32,48 +32,55 @@ function committed(transaction: IDBTransaction) {
   })
 }
 
-async function readLibrary(db: IDBDatabase): Promise<Library | null> {
-  const transaction = db.transaction([...stores], 'readonly')
+export async function loadLibrary(): Promise<Library> {
+  const db = await openDatabase()
+  const transaction = db.transaction(['folders', 'preferences'], 'readwrite')
   const done = committed(transaction)
   const preferences = transaction.objectStore('preferences')
   const initialization = preferences.get('initialized')
-  const files = transaction.objectStore('files').getAll()
-  const folders = transaction.objectStore('folders').getAll()
+  const folderStore = transaction.objectStore('folders')
+  initialization.onsuccess = () => {
+    if (initialization.result) return
+    sampleFolders.forEach(folder => folderStore.add(folder))
+    preferences.put(true, 'initialized')
+    preferences.put(true, 'pendingSampleFiles')
+  }
+  const folders = folderStore.getAll()
   const theme = preferences.get('theme')
   await done
-  return initialization.result ? { files: files.result, folders: folders.result, theme: theme.result ?? 'system' } : null
+  return { files: [], folders: initialization.result ? folders.result : [...folders.result, ...sampleFolders], theme: theme.result ?? 'system' }
 }
 
 let initialization: Promise<void> | undefined
 
-function seedLibrary(db: IDBDatabase) {
+function seedFiles(db: IDBDatabase) {
   initialization ??= (async () => {
-    const library = await sampleLibrary()
-    const transaction = db.transaction([...stores], 'readwrite')
+    const samples = await sampleFiles()
+    const transaction = db.transaction(['files', 'preferences'], 'readwrite')
     const done = committed(transaction)
     const preferences = transaction.objectStore('preferences')
-    const initialized = preferences.get('initialized')
-    initialized.onsuccess = () => {
-      if (initialized.result) return
+    const pending = preferences.get('pendingSampleFiles')
+    pending.onsuccess = () => {
+      if (!pending.result) return
       const files = transaction.objectStore('files')
-      const folders = transaction.objectStore('folders')
-      library.files.forEach((file) => files.add(file))
-      library.folders.forEach((folder) => folders.add(folder))
-      preferences.put(true, 'initialized')
+      samples.forEach((file) => files.add(file))
+      preferences.delete('pendingSampleFiles')
     }
     await done
   })().finally(() => { initialization = undefined })
   return initialization
 }
 
-export async function loadLibrary(): Promise<Library> {
+export async function loadLocalFiles(): Promise<LibraryFile[]> {
   const db = await openDatabase()
-  const existing = await readLibrary(db)
-  if (existing) return existing
-  await seedLibrary(db)
-  const library = await readLibrary(db)
-  if (!library) throw new Error('The library did not load.')
-  return library
+  const prefs = db.transaction('preferences')
+  const pending = prefs.objectStore('preferences').get('pendingSampleFiles')
+  await committed(prefs)
+  if (pending.result) await seedFiles(db)
+  const tx = db.transaction('files')
+  const files = tx.objectStore('files').getAll()
+  await committed(tx)
+  return files.result
 }
 
 async function write(store: Store, operation: (store: IDBObjectStore) => void) {
@@ -86,21 +93,69 @@ async function write(store: Store, operation: (store: IDBObjectStore) => void) {
 export const addFiles = (files: LibraryFile[]) => write('files', (store) => files.forEach((file) => store.add(file)))
 export const putFile = (file: LibraryFile) => write('files', (store) => store.put(file))
 export const removeFile = (id: string) => write('files', (store) => store.delete(id))
-export const addFolder = (folder: Folder) => write('folders', (store) => store.add(folder))
+const albumNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+export async function addFolder(folder: Folder, telegramAccount?: number) {
+  const db = await openDatabase()
+  const tx = db.transaction(telegramAccount === undefined ? ['folders'] : ['folders', 'preferences'], 'readwrite')
+  const done = committed(tx)
+  const folders = tx.objectStore('folders')
+  const existing = folders.getAll()
+  let added = false
+  existing.onsuccess = () => {
+    const siblings: Folder[] = existing.result
+    if (siblings.some((item) => (item.parentId ?? null) === (folder.parentId ?? null)
+      && albumNameOrder.compare(item.name, folder.name) === 0)) return
+    folders.add(folder)
+    if (telegramAccount !== undefined) tx.objectStore('preferences').add(folder.id, albumPrefix(telegramAccount) + folder.id)
+    added = true
+  }
+  await done
+  return added
+}
+export async function createTelegramAlbum(account: number, parentId: string | null, ancestors: string[], name: string) {
+  const db = await openDatabase()
+  const tx = db.transaction(['folders', 'preferences'], 'readwrite')
+  const done = committed(tx)
+  const store = tx.objectStore('folders')
+  const request = store.getAll()
+  const path: Folder[] = []
+  request.onsuccess = () => {
+    const folders: Folder[] = request.result
+    const sibling = (label: string) => folders.find(folder => (folder.parentId ?? null) === parentId && albumNameOrder.compare(folder.name, label) === 0)
+    const missing: Folder[] = []
+    for (const label of ancestors) {
+      const existing = sibling(label)
+      const folder = existing ?? makeFolder(label, folders.length + missing.length, parentId)
+      if (!existing) missing.push(folder)
+      path.push(folder)
+      parentId = folder.id
+    }
+    if (sibling(name)) { path.length = 0; return }
+    const child = makeFolder(name, folders.length + missing.length, parentId)
+    path.push(child)
+    for (const folder of [...missing, child]) store.add(folder)
+    for (const folder of path) tx.objectStore('preferences').put(folder.id, albumPrefix(account) + folder.id)
+  }
+  await done
+  return path
+}
+
 export const putTheme = (theme: Theme) => write('preferences', (store) => store.put(theme, 'theme'))
 
 export type TelegramMetadata = { id: string; folderId: string | null; favorite: boolean; tags?: string[] }
 export type TelegramChatAddress = { chatId: number; channelId: number }
-export type TelegramSubgroup = { id: string; albumId: string; name: string } & (
+export type TelegramSubgroup = { id: string; albumId: string; name: string; purpose?: 'album-photos' } & (
   | { state: 'draft' }
   | { state: 'pending'; title: string }
   | { state: 'created' | 'archived'; title: string; peer: TelegramChatAddress }
 )
 
-export type TelegramIndexData = { folders: Folder[]; metadata: TelegramMetadata[]; subgroups: TelegramSubgroup[] }
+export type TelegramIndexData = { folders: Folder[]; albumIds: string[]; metadata: TelegramMetadata[]; subgroups: TelegramSubgroup[] }
 
 const metadataPrefix = (account: number) => `telegram:${account}:`
 const subgroupPrefix = (account: number) => `telegram-subgroup:${account}:`
+const albumPrefix = (account: number) => `telegram-album:${account}:`
 const range = (prefix: string) => IDBKeyRange.bound(prefix, prefix + '\uffff')
 
 export function telegramMessageLocation(account: number, id: string) {
@@ -124,8 +179,27 @@ async function readPreferences<T>(prefix: string): Promise<T[]> {
 }
 
 export const readTelegramMetadata = (account: number) => readPreferences<TelegramMetadata>(metadataPrefix(account))
-const subgroupKey = (account: number, group: Pick<TelegramSubgroup, 'albumId' | 'name'>) =>
-  subgroupPrefix(account) + JSON.stringify([group.albumId, group.name.toLowerCase()])
+
+export const albumPathCoverKey = (segments: string[]) => 'path:' + JSON.stringify(segments)
+export const albumChatCoverKey = (chatId: number) => 'chat:' + chatId
+const albumCoverPrefix = (account: number) => `telegram-cover:${account}:`
+type AlbumCover = { key: string; image: string }
+
+export async function readTelegramCovers(account: number) {
+  const covers = await readPreferences<AlbumCover>(albumCoverPrefix(account))
+  return new Map(covers.map(({ key, image }) => [key, image]))
+}
+
+export function saveTelegramCover(account: number, key: string, image?: string) {
+  return write('preferences', store => {
+    const id = albumCoverPrefix(account) + key
+    if (image) store.put({ key, image }, id)
+    else store.delete(id)
+  })
+}
+const subgroupKey = (account: number, group: Pick<TelegramSubgroup, 'albumId' | 'name' | 'purpose'>) =>
+  subgroupPrefix(account) + JSON.stringify(group.purpose === 'album-photos'
+    ? [group.albumId, null] : [group.albumId, group.name.toLowerCase()])
 
 export const readTelegramSubgroups = (account: number) => readPreferences<TelegramSubgroup>(subgroupPrefix(account))
 
@@ -179,6 +253,7 @@ function readIndexStores(tx: IDBTransaction, account: number) {
   const prefs = tx.objectStore('preferences')
   return {
     folders: tx.objectStore('folders').getAll(),
+    albumIds: prefs.getAll(range(albumPrefix(account))),
     metadata: prefs.getAll(range(metadataPrefix(account))),
     subgroups: prefs.getAll(range(subgroupPrefix(account))),
   }
@@ -190,7 +265,7 @@ export async function readTelegramIndex(account: number): Promise<TelegramIndexD
   const done = committed(tx)
   const rows = readIndexStores(tx, account)
   await done
-  return { folders: rows.folders.result, metadata: rows.metadata.result, subgroups: rows.subgroups.result }
+  return { folders: rows.folders.result, albumIds: rows.albumIds.result, metadata: rows.metadata.result, subgroups: rows.subgroups.result }
 }
 
 export async function restoreTelegramIndex(account: number, backup: TelegramIndexData) {
@@ -222,6 +297,10 @@ export async function restoreTelegramIndex(account: number, backup: TelegramInde
       remap.set(original.id, folder.id)
       folderStore.add(folder)
       addedFolders.push(folder)
+    }
+    for (const id of backup.albumIds) {
+      const destination = remap.get(id)!
+      prefs.put(destination, albumPrefix(account) + destination)
     }
     const existingGroups: TelegramSubgroup[] = rows.subgroups.result
     const keys = new Set(existingGroups.map((group) => subgroupKey(account, group)))

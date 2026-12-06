@@ -1,31 +1,60 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, FileUp, Images, RefreshCw, Send } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
+import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
-import { androidDevice, exportAndroidFile, importAndroidSetup, isAndroidApp, type AndroidStatus } from '../android-device'
-import { folderPaths, formatSize, isMedia, type Folder } from '../library'
-import { addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
-  updateTelegramMetadata, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
-import { describeFailure, isExpiredTelegramSession, TelegramError } from './connection'
-import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type UploadId } from './saved-client'
+import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
+import { folderPaths, folderSegments, formatSize, isMedia, type Folder, type Theme } from '../library'
+import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramCovers, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, telegramMessageLocation,
+  updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
+import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
+import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
+import { BatchDownload } from './BatchDownload'
+import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
-import { setUpSubgroup } from './subgroups'
+import { TelegramAlbums } from './TelegramAlbums'
+import { albumLabel, chatDisplayTitle, telegramAlbumPath } from './album-title'
+import { makeAlbumCover } from './album-cover'
+import type { ArchivedChat } from './saved-client'
+import { albumPhotoChat, checkChatTitle, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
+import { checkBackupPassphrase, encryptIndexBackup, openEncryptedIndex } from './encrypted-index'
 import './saved.css'
+import type { TabLogin } from './TabWorkspace'
 
 type Challenge =
-  | { kind: 'code'; delivery: 'app' | 'sms' | 'call' | 'email' }
+  | CodeChallenge
   | { kind: 'password' }
 type Job = {
-  file: File
   id: UploadId
-  state: 'ready' | 'sending' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
-  progress: number
+  file: File
+  name: string
+  transfer?: StagedUpload
+  state: 'ready' | 'sending' | 'paused' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
+}
+type UploadQueue = { jobs: Job[]; index: number; progress: number; source: TelegramChatAddress | null; photoAlbumId?: string }
+type EncryptedUpload = { file: File; id: UploadId }
+
+const pausedUpload = new DOMException('Upload paused', 'AbortError')
+const uploadStateLabel: Record<Job['state'], string> = {
+  ready: 'Waiting', sending: 'Sending', paused: 'Paused', failed: 'Retry needed',
+  cancelled: 'Cancelled', confirmed: 'Confirmed', uncertain: 'Check in Telegram',
 }
 
-const deliveries = { app: 'your signed-in Telegram app', sms: 'SMS', call: 'a phone call', email: 'email' }
+function RetryCode({ retryAt, busy, onRetry }: { retryAt: number; busy: boolean; onRetry: () => void }) {
+  const [now, setNow] = useState(Date.now)
+  const seconds = Math.max(0, Math.ceil((retryAt - now) / 1000))
+  useEffect(() => {
+    if (!seconds) return
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000)
+    return () => window.clearTimeout(timer)
+  }, [seconds, retryAt])
+  return <button className="button" type="button" disabled={busy || seconds > 0} onClick={onRetry}>
+    {seconds ? `Request another code in ${seconds}s` : 'Request another code'}
+  </button>
+}
 const rpcFailure = (reason: unknown, fallback: string) => describeFailure(reason, fallback, 'production')
 const subgroupFailure = 'Could not finish subgroup setup. If the subgroup was added, use the action next to it to continue.'
 const regionNames = new Intl.DisplayNames('en', { type: 'region' })
@@ -40,28 +69,95 @@ function mergeFiles(before: SavedFile[], after: SavedFile[]) {
     .sort((left, right) => right.messageId - left.messageId)
 }
 
-export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
-  folders: Folder[]
-  onBack: () => void
-  onFoldersRestored: (folders: Folder[]) => void
+function uploadName({ file, name }: Job) {
+  return name === file.name ? name : name.trim()
+}
+
+function uploadNameError(job: Job) {
+  const name = uploadName(job)
+  if (!name.trim() || name === '.' || name === '..') return 'Enter a filename.'
+  if (name !== job.file.name && /[/\\\p{Cc}]/u.test(name)) return 'Remove slashes and control characters from the filename.'
+  return ''
+}
+
+function UploadFilename({ job, label, disabled, onChange }: {
+  job: Job
+  label: string
+  disabled: boolean
+  onChange: (name: string) => void
 }) {
+  const errorId = useId()
+  const error = uploadNameError(job)
+  return <div className="saved-upload-filename">
+    <label>{label}
+      <input value={job.name} onChange={(event) => onChange(event.currentTarget.value)}
+        autoComplete="off" spellCheck={false} disabled={disabled}
+        aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} />
+    </label>
+    {error && <p id={errorId} className="error">{error}</p>}
+  </div>
+}
+
+export default function SavedMessages({ folders, theme, onTheme, themePending, onBack, onFoldersChanged, sharedLogin, onTabLogin }: {
+  folders: Folder[]
+  theme: Theme
+  onTheme: (theme: Theme) => void
+  themePending: boolean
+  onBack: () => void
+  onFoldersChanged: (folders: Folder[]) => void
+  sharedLogin?: TabLogin | null
+  onTabLogin?: (login: TabLogin | null) => void
+}) {
+  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(() => {
+    if (theme !== 'system') return
+    const preference = matchMedia('(prefers-color-scheme: dark)')
+    const update = () => setSystemDark(preference.matches)
+    preference.addEventListener('change', update)
+    update()
+    return () => preference.removeEventListener('change', update)
+  }, [theme])
+  const dark = theme === 'system' ? systemDark : theme === 'dark'
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const sidebarId = useId()
   const session = useRef<SavedSession | null>(null)
   const pending = useRef(false)
   const sendAbort = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const photoPicker = useRef<HTMLInputElement>(null)
+  const coverPicker = useRef<HTMLInputElement>(null)
+  const [covers, setCovers] = useState(new Map<string, string>())
+  const heading = useRef<HTMLHeadingElement>(null)
+  const answerField = useRef<HTMLInputElement>(null)
   const [connected, setConnected] = useState(false)
-  const [device, setDevice] = useState<AndroidStatus>()
+  const [restoring, setRestoring] = useState(Boolean(sharedLogin))
+  const [restoreAttempt, setRestoreAttempt] = useState(0)
+  const [sharedEnded, setSharedEnded] = useState(false)
+  const alive = useRef(true)
+  const [device, setDevice] = useState<DeviceStatus>()
   const [country, setCountry] = useState<CountryCode>('IN')
   const [challenge, setChallenge] = useState<Challenge>()
   const [files, setFiles] = useState<SavedFile[]>([])
   const [metadata, setMetadata] = useState<TelegramMetadata[]>([])
   const [groups, setGroups] = useState<TelegramSubgroup[]>([])
-  const [sourceId, setSourceId] = useState('')
+  const [sourceId, setSourceId] = useState<string>()
+  const [albumId, setAlbumId] = useState<string | null>(null)
+  const [albumIds, setAlbumIds] = useState<string[]>([])
+  const [creatingAlbum, setCreatingAlbum] = useState(false)
   const [offset, setOffset] = useState<HistoryOffset>()
-  const [job, setJob] = useState<Job>()
+  const [queue, setQueue] = useState<UploadQueue>()
   const [selection, setSelection] = useState<string>()
+  const [linkedSearch, setLinkedSearch] = useState(false)
+  const [linkedSelection, setLinkedSelection] = useState<{ file: SavedFile; chat: Pick<LinkedSearchMatch['chat'], 'title' | 'albumId'> }>()
+  const [archivedChats, setArchivedChats] = useState<ArchivedChat[]>([])
+  const [archiveStatus, setArchiveStatus] = useState('')
+  const [archiveRevision, setArchiveRevision] = useState(0)
+  const [archiveChat, setArchiveChat] = useState<ArchivedChat>()
+  const [archivePath, setArchivePath] = useState<string[]>([])
+  const insideArchive = Boolean(archiveChat || archivePath.length)
   const [batch, setBatch] = useState<Set<string>>()
   const [backup, setBackup] = useState<TelegramIndexData>()
+  const [encryptedUpload, setEncryptedUpload] = useState<EncryptedUpload>()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState('')
@@ -69,20 +165,92 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const source = groups.find((group) => group.id === sourceId && group.state === 'archived')
-  const sourceName = source?.name ?? 'Saved Messages'
+  const album = folders.find((folder) => folder.id === albumId)
+  const albumPhotos = source?.purpose === 'album-photos'
+  const sourceName = archiveChat ? telegramAlbumPath(archiveChat.title).at(-1)! : albumPhotos || queue?.photoAlbumId ? album?.name ?? 'Album photos' : source?.name ?? 'Saved Messages'
   const sourcePeer = source?.state === 'archived' ? source.peer : null
-  const sourceDescription = source?.state === 'archived' ? source.title : 'your Telegram account'
+  const sourceDescription = source?.state === 'archived' ? chatDisplayTitle(source.title) : 'your Telegram account'
   const defaultFolderId = source?.albumId ?? null
+  const browsingAlbums = sourceId === undefined && !archiveChat
+  const showAlbums = browsingAlbums || albumPhotos
+  const parentAlbum = folders.find((folder) => folder.id === album?.parentId)
+  const sourceAlbum = folders.find((folder) => folder.id === source?.albumId)
+  const job = queue?.jobs[queue.index]
 
   useEffect(() => {
-    if (!isAndroidApp) return
+    const client = session.current
+    if (!connected || !client) return
+    const request = new AbortController()
+    setArchiveStatus('Checking Telegram’s Archived Chats…')
+    void client.archivedChats(request.signal).then(chats => {
+      if (request.signal.aborted) return
+      setArchivedChats(chats)
+      setArchiveStatus('')
+    }).catch(reason => {
+      if (!request.signal.aborted) setArchiveStatus(rpcFailure(reason, 'Could not read Archived Chats. Choose Refresh to try again.'))
+    })
+    return () => request.abort()
+  }, [connected, archiveRevision])
+
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      sendAbort.current?.abort()
+      const client = session.current
+      session.current = null
+      void client?.close(false).catch(() => {})
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!sharedLogin) return
     let active = true
-    void androidDevice.status().then((status) => {
+    async function restore(login: TabLogin) {
+      let client: SavedSession | undefined
+      let adopted = false
+      setRestoring(true)
+      setError('')
+      try {
+        client = await createSavedSession()
+        if (!active) return
+        await client.resume(login.credential)
+        if (!active) return
+        if (client.accountId !== login.account) throw new TelegramError('The account changed. Sign in again.')
+        session.current = client
+        adopted = true
+        await onAuthorized(client, true)
+      } catch (reason) {
+        if (!active) return
+        if (isExpiredTelegramSession(reason)) {
+          onTabLogin?.(null)
+          setSharedEnded(true)
+        }
+        setError(rpcFailure(reason, 'Could not reconnect to Telegram. Check your connection and retry.'))
+      } finally {
+        if (client && !adopted) await client.close(false).catch(() => {})
+        if (active) setRestoring(false)
+      }
+    }
+    void restore(sharedLogin)
+    return () => { active = false }
+  }, [sharedLogin, restoreAttempt])
+
+  useEffect(() => { if (challenge) answerField.current?.focus() }, [challenge])
+
+  useEffect(() => {
+    if (connected) heading.current?.focus({ preventScroll: true })
+  }, [connected, sourceId, albumId, archivePath, archiveChat])
+
+  useEffect(() => {
+    if (!isNativeApp) return
+    let active = true
+    void nativeDevice.status().then((status) => {
       if (active) setDevice(status)
     }).catch(() => {
       if (!active) return
       setDevice({ configured: false, savedSession: false })
-      setError('Android could not read the local setup.')
+      setError(`${deviceName} could not read the local setup.`)
     })
     return () => { active = false }
   }, [])
@@ -96,14 +264,16 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     try {
       await work()
     } catch (reason) {
-      setError(rpcFailure(reason, fallback))
+      const client = session.current
+      if (client?.authorized && isExpiredTelegramSession(reason)) await clearExpiredSession(client)
+      else setError(rpcFailure(reason, fallback))
     } finally {
       pending.current = false
       setBusy('')
     }
   }
 
-  async function refresh(client: SavedSession, nextSource = sourcePeer) {
+  async function refresh(client: SavedSession, nextSource: Parameters<SavedSession['page']>[1] = archiveChat ?? sourcePeer) {
     const [page, local] = await Promise.all([client.page(undefined, nextSource), readTelegramMetadata(client.accountId)])
     setFiles(mergeFiles([], page.files))
     setOffset(page.next)
@@ -111,27 +281,46 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     setBatch(undefined)
   }
 
-  async function onAuthorized(client: SavedSession) {
-    setChallenge(undefined)
-    setConnected(true)
-    if (isAndroidApp) {
-      try {
-        await androidDevice.saveSession({ session: await client.exportSession() })
-        setDevice({ configured: true, savedSession: true })
-      } catch {
-        setError('Signed in. Android could not save this sign-in for the next launch.')
+  async function refreshOrganization(account: number) {
+    const [index, albumCovers] = await Promise.all([readTelegramIndex(account), readTelegramCovers(account)])
+    if (!alive.current) return index
+    onFoldersChanged(index.folders)
+    setAlbumIds(index.albumIds)
+    setMetadata(index.metadata)
+    setGroups(index.subgroups)
+    setCovers(albumCovers)
+    return index
+  }
+
+  async function onAuthorized(client: SavedSession, restored = false) {
+    if (!alive.current) { await client.close(false); return }
+    try {
+      if (isNativeApp) {
+        try {
+          await nativeDevice.saveSession({ session: await client.exportSession() })
+          setDevice({ configured: true, savedSession: true })
+        } catch {
+          setError(`Signed in. ${deviceName} could not save this sign-in for the next launch.`)
+        }
       }
+      if (!restored && onTabLogin) {
+        try {
+          const credential = await client.exportSession()
+          if (alive.current && session.current === client) onTabLogin({ account: client.accountId, credential })
+        } catch {
+          setError('Signed in on this tab. Limitless could not share the sign-in with other tabs.')
+        }
+      }
+      await refreshOrganization(client.accountId)
+    } finally {
+      setChallenge(undefined)
+      setConnected(true)
     }
-    await Promise.all([
-      refresh(client),
-      readTelegramSubgroups(client.accountId).then(setGroups),
-    ])
-    setNotice('Saved Messages refreshed.')
   }
 
   function requestCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending.current || session.current || (isAndroidApp && (!device?.configured || device.savedSession))) return
+    if (pending.current || session.current || (isNativeApp && (!device?.configured || device.savedSession))) return
     const number = String(new FormData(event.currentTarget).get('phone') ?? '')
     void run('Requesting a Telegram sign-in code…', 'Could not request the sign-in code.', async () => {
       const phone = parsePhoneNumber(number, { defaultCountry: country, extract: false })
@@ -142,6 +331,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       const client = await createSavedSession()
       try {
         const result = await client.requestCode(phone.number)
+        if (!alive.current) { await client.close(false); return }
         session.current = client
         if (result.kind !== 'signed-in') {
           setChallenge(result)
@@ -156,28 +346,27 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
 
   function configureDevice(file: File) {
-    void run('Reading Android setup…', 'Could not import the Android setup file.', async () => {
+    void run(`Reading ${deviceName} setup…`, `Could not import the ${deviceName} setup file.`, async () => {
       try {
-        await importAndroidSetup(file)
+        await importDeviceSetup(file)
       } catch (error) {
-        throw new TelegramError(error instanceof Error ? error.message : 'Could not import the Android setup file.')
+        throw new TelegramError(error instanceof Error ? error.message : `Could not import the ${deviceName} setup file.`)
       }
       setDevice({ configured: true, savedSession: false })
-      setNotice('Android setup saved. Enter your phone number to sign in.')
+      setNotice(`${deviceName} setup saved. Enter your phone number to sign in.`)
     })
   }
 
   function forgetSavedSession() {
-    void run('Removing the saved sign-in…', 'Android could not remove the saved sign-in.', async () => {
-      await androidDevice.clearSession()
-      setDevice({ configured: true, savedSession: false })
+    void run('Removing the saved sign-in…', `${deviceName} could not remove the saved sign-in.`, async () => {
+      await clearSavedSignIn()
       setNotice('The saved sign-in was removed from this device.')
     })
   }
 
   function resumeSavedSession() {
     void run('Resuming Telegram sign-in…', 'Could not resume sign-in. Check your connection and try again.', async () => {
-      const { session: savedSession } = await androidDevice.readSession()
+      const { session: savedSession } = await nativeDevice.readSession()
       if (!savedSession) {
         setDevice({ configured: true, savedSession: false })
         throw new TelegramError('The saved sign-in is unavailable. Sign in with your phone number.')
@@ -188,8 +377,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       } catch (error) {
         await client.close(false).catch(() => {})
         if (isExpiredTelegramSession(error)) {
-          await androidDevice.clearSession()
-          setDevice({ configured: true, savedSession: false })
+          await clearSavedSignIn()
           throw new TelegramError('The saved Telegram session expired. Sign in with your phone number.')
         }
         throw error
@@ -206,7 +394,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     const form = event.currentTarget
     const answer = String(new FormData(form).get('answer') ?? '')
     form.reset()
-    void run('Signing in to Telegram…', 'Could not complete sign-in or load Saved Messages. Try refreshing if you are signed in.', async () => {
+    void run('Signing in to Telegram…', 'Could not complete sign-in or load your albums. Try refreshing if you are signed in.', async () => {
       if (challenge.kind === 'password') {
         await client.submitPassword(answer)
       } else if (await client.submitCode(answer.trim()) === 'password') {
@@ -217,34 +405,70 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     })
   }
 
-  function signOut() {
-    const client = session.current
-    if (!client || pending.current) return
-    const wasConnected = connected
+  function resetWorkspace() {
+    setArchiveChat(undefined)
+    setArchivePath([])
+    setArchivedChats([])
+    setArchiveStatus('')
+    if (session.current?.authorized) {
+      onTabLogin?.(null)
+      setSharedEnded(true)
+    }
     session.current = null
     setConnected(false)
+    setCovers(new Map())
     setChallenge(undefined)
     setFiles([])
     setMetadata([])
     setGroups([])
-    setSourceId('')
+    setSourceId(undefined)
+    setAlbumId(null)
+    setAlbumIds([])
+    setCreatingAlbum(false)
     setOffset(undefined)
     setSelection(undefined)
+    setLinkedSearch(false)
+    setLinkedSelection(undefined)
     setBatch(undefined)
     setBackup(undefined)
-    setJob(undefined)
+    setEncryptedUpload(undefined)
+    setQueue(undefined)
     setSearch('')
     setFilter('all')
     setTagFilter('')
+  }
+
+  async function clearSavedSignIn() {
+    await nativeDevice.clearSession()
+    setDevice({ configured: true, savedSession: false })
+  }
+
+  async function clearExpiredSession(client: SavedSession) {
+    resetWorkspace()
+    try {
+      if (isNativeApp) await clearSavedSignIn()
+      setError('This Telegram session ended. Sign in again to continue.')
+    } catch {
+      setDevice({ configured: true, savedSession: true })
+      setError(`This Telegram session ended. Use Forget saved sign-in to clear it from ${deviceName}.`)
+    } finally {
+      await client.close(false).catch(() => {})
+    }
+  }
+
+  function signOut() {
+    const client = session.current
+    if (!client || pending.current) return
+    const wasConnected = connected
+    resetWorkspace()
     void run(wasConnected ? 'Signing out…' : 'Closing sign-in…', 'The local session was cleared. Telegram did not confirm sign-out.', async () => {
-      if (isAndroidApp && wasConnected) {
+      if (isNativeApp && wasConnected) {
         try {
-          await androidDevice.clearSession()
+          await clearSavedSignIn()
         } catch {
           await client.close(true).catch(() => {})
-          throw new TelegramError('Android could not clear its saved sign-in. Use Forget saved sign-in to retry.')
+          throw new TelegramError(`${deviceName} could not clear its saved sign-in. Use Forget saved sign-in to retry.`)
         }
-        setDevice({ configured: true, savedSession: false })
       }
       await client.close(wasConnected)
       if (wasConnected) setNotice('Telegram confirmed sign-out. The local session was cleared.')
@@ -254,25 +478,112 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   function load(reconnect = false) {
     const client = session.current
     if (!client) return
-    void run(reconnect ? 'Reconnecting…' : `Refreshing ${sourceName}…`, 'Could not refresh the current Telegram chat.', async () => {
+    const name = showAlbums ? album?.name ?? 'Telegram albums' : sourceName
+    void run(reconnect ? 'Reconnecting…' : `Refreshing ${name}…`, `Could not refresh ${name}.`, async () => {
       if (reconnect) await client.reconnect()
-      await refresh(client)
-      setNotice(`${reconnect ? 'Reconnected to the same Telegram account. ' : ''}${sourceName} refreshed.`)
+      if (showAlbums) setArchiveRevision(value => value + 1)
+      if (browsingAlbums) {
+        if (!reconnect) await client.verifySession()
+        const index = await refreshOrganization(client.accountId)
+        const photos = !insideArchive && albumPhotoChat(index.subgroups, albumId)
+        if (photos && photos.state === 'archived') {
+          await refresh(client, photos.peer)
+          setSourceId(photos.id)
+        }
+      } else await refresh(client)
+      setNotice(`${reconnect ? 'Reconnected to the same Telegram account. ' : ''}${name} refreshed.`)
+    })
+  }
+
+  function navigateAlbum(id: string | null) {
+    setArchivePath([])
+    setArchiveChat(undefined)
+    setAlbumId(id)
+    setSourceId(undefined)
+    setFiles([])
+    setOffset(undefined)
+    setSelection(undefined)
+    setBatch(undefined)
+    setSearch('')
+    setFilter('all')
+    setTagFilter('')
+    setNotice('')
+    setError('')
+    window.scrollTo(0, 0)
+  }
+
+  function openAlbums(id: string | null) {
+    if (pending.current || queue) return
+    navigateAlbum(id)
+    const client = session.current
+    const photos = albumPhotoChat(groups, id)
+    if (client && photos?.state === 'archived') {
+      void run('Loading album photos…', 'Could not load album photos. Try refreshing.', async () => {
+        await refresh(client, photos.peer)
+        setSourceId(photos.id)
+      })
+    }
+  }
+
+  function openArchive(path: string[], chat?: ArchivedChat, anchor = albumId) {
+    if (pending.current || queue) return
+    if (!path.length && !chat) { openAlbums(anchor); return }
+    navigateAlbum(anchor)
+    setArchivePath(path)
+    setArchiveChat(chat)
+    const client = session.current
+    if (chat && client) void run('Loading album files…', 'Could not load this album. Choose Refresh to retry.', () => refresh(client, chat))
+  }
+
+  const newAlbumParent = archiveChat ? sourceName : archivePath.at(-1) ?? album?.name
+  function changeCover(coverKey: string, file?: File) {
+    const client = session.current
+    if (!client) return
+    void run(file ? 'Preparing album cover…' : 'Removing album cover…', 'Could not change the album cover. Try again.', async () => {
+      const image = file ? await makeAlbumCover(file) : undefined
+      await saveTelegramCover(client.accountId, coverKey, image)
+      if (session.current !== client) return
+      setCovers(current => {
+        const next = new Map(current)
+        if (image) next.set(coverKey, image)
+        else next.delete(coverKey)
+        return next
+      })
+      setNotice(image ? 'Album cover saved on this device.' : 'Album cover removed.')
+    })
+  }
+
+  function createAlbum(name: string) {
+    const client = session.current
+    if (!client || !name) return
+    void run('Creating album…', 'Could not create this album. Try again.', async () => {
+      const ancestors = archiveChat ? telegramAlbumPath(archiveChat.title) : archivePath
+      const path = await createTelegramAlbum(client.accountId, archiveChat ? null : albumId, ancestors, name)
+      const folder = path.at(-1)
+      if (!folder) throw new TelegramError('An album with that name already exists here.')
+      onFoldersChanged(path)
+      setAlbumIds(ids => [...new Set([...ids, ...path.map(item => item.id)])])
+      setCreatingAlbum(false)
+      navigateAlbum(folder.id)
     })
   }
 
   function changeSource(id: string) {
     const client = session.current
-    if (!client || job || id === sourceId) return
+    if (!client || queue || id === sourceId) return
     const next = groups.find((group) => group.id === id)
     if (id && next?.state !== 'archived') return
     void run('Opening Telegram chat…', 'Could not open this Telegram chat.', async () => {
       await refresh(client, next?.state === 'archived' ? next.peer : null)
+      setArchiveChat(undefined)
+      setArchivePath([])
       setSourceId(id)
+      setAlbumId(next?.albumId ?? null)
       setSelection(undefined)
       setSearch('')
       setFilter('all')
       setTagFilter('')
+      window.scrollTo(0, 0)
     })
   }
 
@@ -285,6 +596,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       if (!folder || !name || name.length > 60) {
         throw new TelegramError('Choose an album and enter a subgroup name of up to 60 characters.')
       }
+      checkChatTitle([...(folderSegments(folders).get(folder.id) ?? [folder.name]), name])
       const group = { id: crypto.randomUUID(), albumId, name, state: 'draft' } as const
       try {
         await addTelegramSubgroup(client.accountId, group)
@@ -303,7 +615,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
   async function finishSubgroupSetup(client: SavedSession, folder: Folder, group: TelegramSubgroup) {
     try {
-      await setUpSubgroup(client, paths.get(folder.id) ?? folder.name, group)
+      await setUpSubgroup(client, folderSegments(folders).get(folder.id) ?? [folder.name], group)
     } finally {
       await readTelegramSubgroups(client.accountId).then(setGroups)
     }
@@ -320,17 +632,17 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     const client = session.current
     if (!client || !offset) return
     void run('Loading older messages…', 'Could not load older messages.', async () => {
-      const page = await client.page(offset, sourcePeer)
+      const page = await client.page(offset, archiveChat ?? sourcePeer)
       setFiles((current) => mergeFiles(current, page.files))
       setOffset(page.next?.id === offset.id && page.next?.date === offset.date ? undefined : page.next)
       if (!page.files.length) setNotice(page.next ? 'No files on this page. You can load the next page.' : 'No more files.')
     })
   }
 
-  function organize(ids: string[], change: (record: TelegramMetadata) => TelegramMetadata) {
+  function organize(ids: string[], change: (record: TelegramMetadata) => TelegramMetadata, folderId = defaultFolderId) {
     if (!ids.length) return
     void run('Saving in Limitless…', 'Could not save these organization changes.', async () => {
-      const records = await updateTelegramMetadata(ids, defaultFolderId, change)
+      const records = await updateTelegramMetadata(ids, folderId, change)
       const updated = new Set(records.map((record) => record.id))
       setMetadata((previous) => [...previous.filter((item) => !updated.has(item.id)), ...records])
       if (batch) setNotice(`Updated ${records.length} selected files.`)
@@ -344,8 +656,8 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
       const data = await readTelegramIndex(client.accountId)
       const backup = createIndexBackup(client.accountId, data)
       const name = `limitless-index-${new Date().toISOString().slice(0, 10)}.json`
-      if (isAndroidApp) {
-        setNotice(await exportAndroidFile(backup, name, 'save'))
+      if (isNativeApp) {
+        setNotice(await exportDeviceFile(backup, name, 'save'))
         return
       }
       const url = URL.createObjectURL(backup)
@@ -369,15 +681,53 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     })
   }
 
+  async function sendEncrypted(client: SavedSession, upload: EncryptedUpload) {
+    try {
+      await client.uploadEncryptedIndex(upload.file, upload.id)
+      setNotice('Encrypted backup saved in Telegram Saved Messages.')
+    } catch (reason) {
+      if (!isDuplicateUpload(reason)) throw reason
+      setNotice('Telegram already received this upload ID. Load the latest encrypted backup to verify it.')
+    }
+    setEncryptedUpload(undefined)
+  }
+
+  function saveEncrypted(passphrase: string) {
+    const client = session.current
+    if (!client || encryptedUpload) return
+    void run('Encrypting and saving the organization backup…', 'Could not save this encrypted backup. Retry the pending upload if shown.', async () => {
+      const data = await readTelegramIndex(client.accountId)
+      const index = createIndexBackup(client.accountId, { ...data, subgroups: data.subgroups.filter((group) => 'peer' in group) })
+      const upload = { file: await encryptIndexBackup(index, passphrase), id: newUploadId() }
+      setEncryptedUpload(upload)
+      await sendEncrypted(client, upload)
+    })
+  }
+
+  function retryEncrypted() {
+    const client = session.current
+    if (!client || !encryptedUpload) return
+    void run('Retrying the encrypted backup…', 'Could not retry the encrypted backup.', () => sendEncrypted(client, encryptedUpload))
+  }
+
+  function loadEncrypted(passphrase: string) {
+    const client = session.current
+    if (!client) return
+    void run('Loading the encrypted backup from Saved Messages…', 'Could not load the encrypted backup.', async () => {
+      setBackup(undefined)
+      checkBackupPassphrase(passphrase)
+      const encrypted = await client.latestEncryptedIndex()
+      setBackup(await openEncryptedIndex(encrypted, passphrase, client.accountId))
+      setNotice('Backup unlocked. Review its contents before restoring.')
+    })
+  }
+
   function restoreBackup() {
     const client = session.current
     if (!client || !backup) return
     void run('Restoring backup…', 'Could not restore organization from the backup.', async () => {
       const result = await restoreTelegramIndex(client.accountId, backup)
-      const restored = await readTelegramIndex(client.accountId)
-      onFoldersRestored(restored.folders)
-      setMetadata(restored.metadata)
-      setGroups(restored.subgroups)
+      await refreshOrganization(client.accountId)
       setBackup(undefined)
       setNotice(`Restored ${result.addedFolders.length} albums and ${result.importedCount} records. ${result.skipped} records skipped.`)
     })
@@ -385,7 +735,7 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
 
   function checkIndexedFiles() {
     const client = session.current
-    if (!client) return
+    if (!client || browsingAlbums) return
     void run('Checking indexed Telegram files…', 'Could not verify the indexed files in this chat.', async () => {
       const local = await readTelegramMetadata(client.accountId)
       const ids = local.flatMap((record) => {
@@ -398,50 +748,126 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
     })
   }
 
-  function stageFile(file: File | undefined) {
-    if (!file || pending.current || job) return
+  function stageFiles(selectedFiles: FileList | null, photoAlbumId?: string) {
+    if (!selectedFiles?.length || !session.current || pending.current || (queue && job?.state !== 'ready')) return
     setError('')
     setNotice('')
-    if (file.size === 0) {
-      setError('Choose a file that contains data.')
-      return
+    const files = Array.from(selectedFiles).filter((file) => file.size > 0 &&
+      (!photoAlbumId || file.type.startsWith('image/') || (!file.type && /\.(jpe?g|png|gif|webp|avif|bmp|heic|heif|tiff?)$/i.test(file.name))))
+    if (files.length !== selectedFiles.length) {
+      if (photoAlbumId) setError(files.length || queue ? 'Empty files and files that aren’t photos were skipped.' : 'Choose a photo that contains data.')
+      else setError(files.length || queue ? 'Empty files were excluded. Review the files before sending.' : 'Choose a file that contains data.')
     }
-    setJob({ file, id: newUploadId(), state: 'ready', progress: 0 })
+    if (files.length) {
+      const jobs = files.map((file): Job => ({ id: newUploadId(), file, name: file.name, state: 'ready' }))
+      setQueue((current) => current
+        ? { ...current, jobs: [...current.jobs, ...jobs] }
+        : { jobs, index: 0, progress: 0, source: sourcePeer, photoAlbumId })
+    }
   }
 
-  function sendFile() {
+  function removeUpload(id: UploadId) {
+    if (pending.current) return
+    setQueue((current) => {
+      if (current?.jobs[current.index]?.state !== 'ready') return current
+      const jobs = current.jobs.filter((item) => item.id !== id)
+      return jobs.length ? { ...current, jobs } : undefined
+    })
+  }
+
+  function renameUpload(index: number, name: string) {
+    if (pending.current) return
+    setQueue((current) => {
+      if (current?.jobs[index]?.state !== 'ready') return current
+      const jobs = [...current.jobs]
+      jobs[index] = { ...jobs[index], name }
+      return { ...current, jobs }
+    })
+  }
+
+  function sendFiles(startIndex: number) {
     const client = session.current
-    if (!client || !job || !['ready', 'failed', 'cancelled'].includes(job.state) || pending.current) return
+    if (!client || !queue || !queue.jobs[startIndex] || pending.current ||
+      queue.jobs.slice(startIndex).some((item) => item.state === 'ready' && uploadNameError(item))) return
     const controller = new AbortController()
     sendAbort.current = controller
-    setJob({ ...job, state: 'sending', progress: 0 })
+    const jobs = [...queue.jobs]
     void run(`Sending to ${sourceName}…`, 'Could not send the file. Retry the same transfer after checking your connection.', async () => {
       try {
-        const file = await client.upload(job.file, job.id, controller.signal, (sent, total) => {
-          if (!controller.signal.aborted && total > 0) {
-            setJob((current) => current && { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) })
+        let target = queue.source
+        if (queue.photoAlbumId && !target) {
+          setBusy('Preparing the album’s Telegram chat…')
+          const folder = folders.find((item) => item.id === queue.photoAlbumId)
+          if (!folder) throw new TelegramError('This album is unavailable.')
+          const photos = await setUpAlbumPhotos(client, folder.id, folderSegments(folders).get(folder.id) ?? [folder.name])
+            .finally(() => readTelegramSubgroups(client.accountId).then(setGroups))
+          await refresh(client, photos.peer)
+          setSourceId(photos.id)
+          target = photos.peer
+          setBusy(`Sending to ${sourceName}…`)
+        }
+        for (let index = startIndex; index < jobs.length; index++) {
+          const item = jobs[index]
+          const name = uploadName(item)
+          const transfer = item.transfer ?? client.createUpload(
+            item.file.name === name ? item.file : new File([item.file], name, { type: item.file.type, lastModified: item.file.lastModified }),
+            item.id, target,
+          )
+          function update(state: Job['state'], progress = 0) {
+            jobs[index] = { ...item, name, transfer, state }
+            setQueue({ ...queue, jobs: [...jobs], index, progress, source: target })
           }
-        }, sourcePeer)
-        setFiles((current) => mergeFiles(current, [file]))
-        setSearch('')
-        setFilter('all')
-        setTagFilter('')
-        setJob({ ...job, state: 'confirmed', progress: 100 })
-        setNotice(`Telegram confirmed ${file.name} in ${sourceName} (#${file.messageId}).`)
-      } catch (reason) {
-        if (isDuplicateUpload(reason)) {
-          setJob({ ...job, state: 'uncertain' })
-          setNotice('Telegram has already seen this upload ID. Refresh the current chat to check for the file.')
-        } else if (controller.signal.aborted) {
-          setJob({ ...job, state: 'cancelled' })
-          setNotice('Transfer cancelled locally. Retry this transfer to reuse its upload ID.')
-        } else {
-          setJob({ ...job, state: 'failed' })
-          throw reason
+          update('sending', Math.floor(100 * transfer.uploaded / item.file.size))
+          try {
+            controller.signal.throwIfAborted()
+            const file = await transfer.run(controller.signal, (sent, total) => {
+              if (controller.signal.aborted || total <= 0) return
+              setQueue((current) => current?.index === index && current.jobs[index].state === 'sending'
+                ? { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) } : current)
+            })
+            setFiles((current) => mergeFiles(current, [file]))
+            update('confirmed', 100)
+            setSearch('')
+            setFilter('all')
+            setTagFilter('')
+            if (jobs.length === 1) setNotice(`Telegram confirmed ${file.name} in ${sourceName} (#${file.messageId}).`)
+          } catch (reason) {
+            if (isDuplicateUpload(reason)) {
+              update('uncertain')
+              setNotice('Telegram has already seen this upload ID. Refresh the current chat to check for the file.')
+            } else if (controller.signal.aborted) {
+              if (controller.signal.reason === pausedUpload) {
+                update('paused')
+                setNotice('Upload paused. You can resume this transfer.')
+              } else {
+                transfer.reset()
+                update('cancelled')
+                setNotice('Transfer cancelled locally. Retry this transfer to reuse its upload ID.')
+              }
+            } else {
+              update('failed')
+              throw reason
+            }
+            return
+          }
+        }
+        if (jobs.length > 1) {
+          const confirmed = jobs.filter((item) => item.state === 'confirmed').length
+          setNotice(`Telegram confirmed ${confirmed} of ${jobs.length} files in ${sourceName}.${confirmed < jobs.length ? ' Refresh the current chat to check the remaining files.' : ''}`)
         }
       } finally {
         sendAbort.current = null
       }
+    })
+  }
+
+  function hasPossibleDuplicate(jobs: Job[]) {
+    const seen = new Set(files.map((file) => `${file.name}:${file.bytes}`))
+    return jobs.some((item) => {
+      const key = `${uploadName(item)}:${item.file.size}`
+      if (seen.has(key)) return true
+      seen.add(key)
+      return false
     })
   }
 
@@ -450,14 +876,20 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   const byId = new Map(metadata.map((item) => [item.id, item]))
   const archivedByAlbum = new Map<string, TelegramSubgroup[]>()
   for (const group of groups) {
-    if (group.state !== 'archived') continue
+    if (group.state !== 'archived' || group.purpose === 'album-photos') continue
     const album = archivedByAlbum.get(group.albumId)
     if (album) album.push(group)
     else archivedByAlbum.set(group.albumId, [group])
   }
   const items = files.map((file) => ({ ...file, folderId: defaultFolderId, ...byId.get(file.id) }))
-  const selected = items.find((file) => file.id === selection)
-  const possibleDuplicate = job?.state === 'ready' && files.some((file) => file.name === job.file.name && file.bytes === job.file.size)
+  const selected = linkedSelection
+    ? { ...linkedSelection.file, folderId: linkedSelection.chat.albumId, ...byId.get(linkedSelection.file.id) }
+    : items.find((file) => file.id === selection)
+  const selectedDefaultFolder = linkedSelection ? linkedSelection.chat.albumId : defaultFolderId
+  const multipleUploads = (queue?.jobs.length ?? 0) > 1
+  const invalidUploadName = queue?.jobs.some((item) => item.state === 'ready' && uploadNameError(item))
+  const possibleDuplicate = job?.state === 'ready' && queue && hasPossibleDuplicate(queue.jobs)
+  const uploaded = job?.transfer?.uploaded ?? 0
   const tags = [...new Set([...items.flatMap((file) => file.tags ?? []), ...(tagFilter ? [tagFilter] : [])])].sort()
   const term = search.trim().toLocaleLowerCase()
   const visible = items.filter((file) => file.name.toLocaleLowerCase().includes(term) &&
@@ -478,137 +910,331 @@ export default function SavedMessages({ folders, onBack, onFoldersRestored }: {
   }
   const favorite = (file: SavedFile) => organize([file.id], (record) => ({ ...record, favorite: !record.favorite }))
 
-  return <main className="saved-workspace">
-    <div className="saved-navigation">
-      <button className="back-link" onClick={onBack}><ArrowLeft size={17} /> Local library</button>
-      <span className="saved-origin"><Send size={15} aria-hidden="true" /> Telegram Production</span>
+  const themeToggle = <button className="button telegram-theme-toggle" type="button" role="switch" aria-checked={dark}
+    disabled={themePending} onClick={() => onTheme(dark ? 'light' : 'dark')}>
+    <Moon size={17} aria-hidden="true" /> Dark mode <span className="telegram-theme-track" aria-hidden="true" />
+  </button>
+  const navigation = <header className="saved-navigation">
+    <div className="brand"><span className="brand-icon"><Infinity size={23} aria-hidden="true" /></span> Limitless</div>
+    <div className="saved-actions">
+      {themeToggle}
+      <button className="button saved-local-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" /> Local library</button>
     </div>
-    <div className="page-head saved-heading">
-      <div><h1>{connected ? sourceName : 'Sign in to Limitless'}</h1>{connected && <p>{items.length} loaded from {sourceDescription}</p>}</div>
-      {connected && <div className="saved-actions">
-        <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} /> Refresh</button>
-        <button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button>
-        <button className="button" onClick={signOut} disabled={Boolean(busy)}>Sign out</button>
-      </div>}
-    </div>
+  </header>
 
-    {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
-    {error && !selected && <p className="error banner saved-feedback" role="alert">{error}</p>}
-    {!connected ? challenge ? <form className="saved-card saved-auth" key={challenge.kind} method="post" onSubmit={submitChallenge}>
-      <h2>{challenge.kind === 'code' ? 'Enter the Telegram code' : 'Two-step verification'}</h2>
-      <p>{challenge.kind === 'code' ? `Telegram reported code delivery via ${deliveries[challenge.delivery]}.` : 'Enter your Telegram two-step verification password.'}</p>
-      {challenge.kind === 'code'
-        ? <label>Sign-in code<input name="answer" inputMode="numeric" pattern="[0-9]+" autoComplete="one-time-code" required /></label>
-        : <label>Two-step verification password<input name="answer" type="password" autoComplete="off" required /></label>}
-      <div className="saved-actions"><button className="button primary" disabled={Boolean(busy)}>Verify and sign in</button>
-        <button className="button" type="button" onClick={signOut} disabled={Boolean(busy)}>Start over</button></div>
-    </form> : isAndroidApp && (!device?.configured || device.savedSession) ? <section className="saved-card saved-auth">
-      {!device ? <p role="status">Checking Android setup…</p> : device.configured && device.savedSession ? <>
-        <h2>Continue with your saved sign-in</h2>
-        <div className="saved-actions">
-          <button className="button primary" disabled={Boolean(busy)} onClick={resumeSavedSession}>Resume saved sign-in</button>
-          <button className="button" disabled={Boolean(busy)} onClick={forgetSavedSession}>Forget saved sign-in</button>
+  if (!connected) return <main className="saved-workspace sign-in-workspace">
+    {navigation}
+    <div className="sign-in-layout">
+      <div className="sign-in-art">
+        <div className="sign-in-art-caption">
+          <span className="sign-in-art-icon"><Bookmark size={23} aria-hidden="true" /></span>
+          <p>Your Telegram<br className="sign-in-art-break" /> file library.</p>
+          <span>Browse Saved Messages and private subgroups in one library.</span>
         </div>
-      </> : <>
-        <h2>Set up Telegram on this phone</h2>
-        <p>Choose your Limitless Android setup file once. Then sign in with your phone number and Telegram code.</p>
-        <div className="saved-actions"><label className="button saved-file-input">Choose Android setup file
-          <input className="sr-only" type="file" accept="application/json,.json" disabled={Boolean(busy)} onChange={(event) => {
+      </div>
+      <section className="sign-in-panel" aria-labelledby="sign-in-title">
+        <div className="sign-in-heading">
+          <span className="sign-in-service-icon"><Send size={21} aria-hidden="true" /></span>
+          <h1 id="sign-in-title">Sign in to Limitless</h1>
+        </div>
+        {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
+        {error && <p className="error banner saved-feedback" role="alert">{error}</p>}
+        {sharedLogin && !sharedEnded ? <div className="saved-auth">
+          {restoring ? <p role="status">Opening your Telegram albums…</p> : <>
+            <button className="button primary" onClick={() => setRestoreAttempt(value => value + 1)}>Retry connection</button>
+            <button className="button" onClick={() => { onTabLogin?.(null); setSharedEnded(true); setError('') }}>Clear browser sign-in</button>
+          </>}
+        </div> : challenge ? <form className="saved-auth" key={challenge.kind} method="post" onSubmit={submitChallenge}>
+          <h2>{challenge.kind === 'code' ? 'Enter the Telegram code' : 'Two-step verification'}</h2>
+          <p>{challenge.kind === 'code' ? codeInstructions[challenge.delivery] : 'Enter your Telegram two-step verification password.'}</p>
+          {challenge.kind === 'code' && challenge.delivery === 'missed_call' && Boolean(challenge.length) && <p>Use the last {challenge.length} digits.</p>}
+          {challenge.kind === 'code' && challenge.retryAt === undefined && <p>Telegram hasn’t offered another delivery method for this request.</p>}
+          {challenge.kind === 'code'
+            ? <label>Sign-in code<input ref={answerField} name="answer" inputMode={challenge.delivery.startsWith('sms_') ? 'text' : 'numeric'} autoComplete="one-time-code" required /></label>
+            : <label>Two-step verification password<input ref={answerField} name="answer" type="password" autoComplete="current-password" required /></label>}
+          <div className="saved-actions"><button className="button primary" disabled={Boolean(busy)}>Verify and sign in</button>
+            {challenge.kind === 'code' && challenge.retryAt !== undefined && <RetryCode key={challenge.retryAt} retryAt={challenge.retryAt} busy={Boolean(busy)} onRetry={() => {
+              const client = session.current
+              if (client) void run('Requesting another code…', 'Could not request another code.', async () => {
+                const next = await client.resendCode()
+                if (answerField.current) answerField.current.value = ''
+                setChallenge(next)
+              })
+            }} />}
+            <button className="button" type="button" onClick={signOut} disabled={Boolean(busy)}>Start over</button></div>
+        </form> : isNativeApp && (!device?.configured || device.savedSession) ? <section className="saved-auth">
+          {!device ? <p role="status">Checking {deviceName} setup…</p> : device.configured && device.savedSession ? <>
+            <h2>Continue with your saved sign-in</h2>
+            <div className="saved-actions">
+              <button className="button primary" disabled={Boolean(busy)} onClick={resumeSavedSession}>Resume saved sign-in</button>
+              <button className="button" disabled={Boolean(busy)} onClick={forgetSavedSession}>Forget saved sign-in</button>
+            </div>
+          </> : <>
+            <h2>Set up Telegram on this phone</h2>
+            <p>Choose your Limitless {deviceName} setup file once. Then sign in with your phone number and Telegram code.</p>
+            <div className="saved-actions"><label className="button primary saved-file-input">Choose {deviceName} setup file
+              <input className="sr-only" type="file" accept="application/json,.json" disabled={Boolean(busy)} onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (file) configureDevice(file)
+              }} />
+            </label></div>
+          </>}
+        </section> : <form className="saved-auth" method="post" onSubmit={requestCode}>
+          <p>Enter the phone number linked to your Telegram account. Telegram will send you a sign-in code.</p>
+          <div className="saved-phone-fields">
+            <div>
+              <label htmlFor="telegram-country">Country code</label>
+              <select id="telegram-country" value={country} autoComplete="country" onChange={(event) => setCountry(event.currentTarget.value as CountryCode)}>
+                {countries.map(({ country, name, code }) => <option key={country} value={country}>{name} (+{code})</option>)}
+              </select>
+            </div>
+            <label>Phone number<input name="phone" type="tel" autoComplete="tel-national" inputMode="tel" required /></label>
+          </div>
+          <button className="button primary sign-in-submit" disabled={Boolean(busy)}>Request sign-in code <ArrowRight size={18} aria-hidden="true" /></button>
+        </form>}
+        <p className="sign-in-note"><LockKeyhole size={16} aria-hidden="true" /> Your Telegram files stay in your account.</p>
+      </section>
+    </div>
+  </main>
+
+  const ancestors: Folder[] = []
+  const visited = new Set<string>()
+  let ancestor = insideArchive ? album : showAlbums ? parentAlbum : sourceAlbum
+  while (ancestor && !visited.has(ancestor.id)) {
+    ancestors.unshift(ancestor)
+    visited.add(ancestor.id)
+    ancestor = folders.find(folder => folder.id === ancestor?.parentId)
+  }
+  const currentAlbum = showAlbums ? archivePath.at(-1) ?? album?.name ?? 'Telegram albums' : sourceName
+  const coverKey = archiveChat ? albumChatCoverKey(archiveChat.chatId)
+    : sourcePeer && !albumPhotos ? albumChatCoverKey(sourcePeer.chatId)
+    : newAlbumParent ? albumPathCoverKey([...ancestors.map(folder => albumLabel(folder.name)),
+      ...(archivePath.length ? archivePath : [albumLabel(newAlbumParent)])]) : undefined
+  const cover = coverKey ? covers.get(coverKey) : undefined
+  const breadcrumbs = [
+    { key: 'home', name: 'All albums', open: () => openAlbums(null) },
+    ...ancestors.map(folder => ({ key: folder.id, name: folder.name, open: () => openAlbums(folder.id) })),
+    ...archivePath.slice(0, archiveChat ? undefined : -1).map((name, index) => ({
+      key: `archive:${index}`, name, open: () => openArchive(archivePath.slice(0, index + 1)),
+    })),
+  ]
+  const parent = breadcrumbs[breadcrumbs.length - 1]
+  const canGoBack = !showAlbums || Boolean(album) || insideArchive
+  const navigationDisabled = Boolean(busy || queue)
+
+  return <main className={`saved-workspace telegram-library telegram-shell${sidebarOpen ? '' : ' telegram-shell-collapsed'}`}>
+    <header className="telegram-shell-header">
+      <button className="button telegram-sidebar-toggle" type="button" aria-expanded={sidebarOpen} aria-controls={sidebarId}
+        onClick={() => setSidebarOpen(open => !open)}>
+        {sidebarOpen ? <PanelLeftClose size={18} aria-hidden="true" /> : <PanelLeftOpen size={18} aria-hidden="true" />}
+        {sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+      </button>
+      <div className="brand"><span className="brand-icon"><Infinity size={21} aria-hidden="true" /></span> Limitless</div>
+    </header>
+    <aside id={sidebarId} className="telegram-sidebar" hidden={!sidebarOpen}>
+      <nav aria-label="Telegram library" className="telegram-sidebar-nav">
+        <button type="button" aria-current={sourceId !== '' ? 'page' : undefined} disabled={navigationDisabled}
+          onClick={() => openAlbums(null)}><FolderOpen size={18} aria-hidden="true" /> Albums</button>
+        <button type="button" aria-current={sourceId === '' ? 'page' : undefined} disabled={navigationDisabled}
+          onClick={() => changeSource('')}><Bookmark size={18} aria-hidden="true" /> Saved Messages</button>
+        <button type="button" disabled={navigationDisabled} onClick={() => setLinkedSearch(true)}>
+          <Search size={18} aria-hidden="true" /> Search linked chats
+        </button>
+      </nav>
+      <div className="telegram-sidebar-account">
+        {themeToggle}
+        <button type="button" onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Local library</button>
+        <button type="button" disabled={navigationDisabled} onClick={signOut}><X size={18} aria-hidden="true" /> Sign out</button>
+      </div>
+    </aside>
+    <div className="telegram-main">
+    {canGoBack && <div className="saved-album-navigation">
+      <button className="button saved-album-back" type="button" disabled={navigationDisabled} onClick={parent.open}
+        aria-label={`Back to ${parent.key === 'home' ? 'all albums' : parent.name}`}>
+        <ArrowLeft size={17} aria-hidden="true" /> Back
+      </button>
+      <nav className="saved-breadcrumbs" aria-label="Album path">
+        <ol>
+          {breadcrumbs.map((crumb, index) => <li key={crumb.key}>
+            {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
+            <button type="button" disabled={navigationDisabled} onClick={crumb.open}>{crumb.name}</button>
+          </li>)}
+          <li aria-current="page"><ChevronRight size={14} aria-hidden="true" /><span>{currentAlbum}</span></li>
+        </ol>
+      </nav>
+    </div>}
+    <div className="page-head saved-heading">
+      <div className="saved-heading-title">
+        <span className="saved-heading-icon">{cover ? <img className="album-cover-image" src={cover} alt="" /> : showAlbums || archiveChat ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
+        <div>
+          <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
+          <h1 ref={heading} tabIndex={-1}>{currentAlbum}</h1>
+          {!showAlbums && <p>{items.length} loaded from {archiveChat ? chatDisplayTitle(archiveChat.title) : sourceDescription}</p>}
+        </div>
+      </div>
+      <div className="saved-actions">
+        {coverKey && <>
+          <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => coverPicker.current?.click()}>
+            <ImagePlus size={18} aria-hidden="true" /> {cover ? 'Change cover' : 'Add cover'}
+          </button>
+          <input ref={coverPicker} type="file" accept="image/*" aria-label="Album cover image" hidden onChange={event => {
             const file = event.currentTarget.files?.[0]
             event.currentTarget.value = ''
-            if (file) configureDevice(file)
+            if (file) changeCover(coverKey, file)
           }} />
-        </label></div>
-      </>}
-    </section> : <form className="saved-card saved-auth" method="post" onSubmit={requestCode}>
-      <h2>Continue with Telegram</h2>
-      <p>Sign in once to open your Saved Messages and subgroup chats in Limitless.</p>
-      <div className="saved-phone-fields">
-        <div>
-          <label htmlFor="telegram-country">Country code</label>
-          <select id="telegram-country" value={country} autoComplete="country" onChange={(event) => setCountry(event.currentTarget.value as CountryCode)}>
-            {countries.map(({ country, name, code }) => <option key={country} value={country}>{name} (+{code})</option>)}
-          </select>
-        </div>
-        <label>Phone number<input name="phone" type="tel" autoComplete="tel-national" required /></label>
+          {cover && <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => changeCover(coverKey)}>Remove cover</button>}
+        </>}
+        {showAlbums && !insideArchive && album && <>
+          <button className="button primary saved-add-photos" type="button" disabled={Boolean(busy) || Boolean(queue)}
+            onClick={() => photoPicker.current?.click()}><ImagePlus size={18} aria-hidden="true" /> Add photos</button>
+          <input ref={photoPicker} type="file" accept="image/*" aria-label="Photos to add" multiple hidden onChange={(event) => {
+            stageFiles(event.currentTarget.files, album.id)
+            event.currentTarget.value = ''
+          }} />
+        </>}
+        {(showAlbums || archiveChat) && <button className={newAlbumParent ? 'button' : 'button primary saved-new-album'}
+          disabled={Boolean(busy) || Boolean(queue)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
+          <Plus size={18} aria-hidden="true" /> {newAlbumParent ? 'New child album' : 'New album'}
+        </button>}
+        <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
+        <details className="account-actions"><summary className="button">Account</summary>
+          <div><button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button></div>
+        </details>
       </div>
-      <div><button className="button primary" disabled={Boolean(busy)}>Request sign-in code</button></div>
-    </form> : <>
-      <SubgroupSettings folders={folders} groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
-      <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
-        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={checkIndexedFiles} />
-      {archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
-        <label htmlFor="telegram-chat">Telegram chat</label>
-        <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(job)} onChange={(event) => changeSource(event.currentTarget.value)}>
-          <option value="">Saved Messages</option>
-          {folders.map((folder) => {
-            const archived = archivedByAlbum.get(folder.id)
-            return archived && <optgroup key={folder.id} label={paths.get(folder.id)}>
-              {archived.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-            </optgroup>
-          })}
-        </select>
-      </div>}
-      <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
+    </div>
+    {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
+    {error && !selected && !creatingAlbum && <p className="error banner saved-feedback" role="alert">{error}</p>}
+    {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} showingPhotos={albumPhotos || Boolean(queue)}
+      archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
+      onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
+      onFindArchive={(anchor, path, chat) => openArchive(path, chat, anchor)}
+      busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />}
+    {!showAlbums && !archiveChat && archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
+      <label htmlFor="telegram-chat">Telegram chat</label>
+      <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
+        <option value="">Saved Messages</option>
+        {folders.map((folder) => {
+          const archived = archivedByAlbum.get(folder.id)
+          return archived && <optgroup key={folder.id} label={paths.get(folder.id)}>
+            {archived.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </optgroup>
+        })}
+      </select>
+    </div>}
+    {!archiveChat && (!showAlbums || job) && <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
+      <div className="saved-transfer-title">
+        <span className="saved-transfer-icon"><FileUp size={21} aria-hidden="true" /></span>
         <div>
-          <h2>{job?.file.name ?? 'Send a file'}</h2>
-          <p>{job ? formatSize(job.file.size) + (job.state === 'sending' && job.progress === 100 ? ' · Waiting for Telegram to confirm' : '')
-            : `Choose a file to send to ${sourceName}.`}</p>
-          {possibleDuplicate && <p role="status">Possible duplicate. A loaded file in this chat has the same name and size.</p>}
+          <h2>{job?.state === 'ready' ? 'Review upload' : job?.name ?? 'Send files'}</h2>
+          <p>{job ? formatSize(job.file.size) + (job.state === 'sending' && queue?.progress === 100 ? ' · Waiting for Telegram to confirm' : '')
+            : `Choose files to send to ${sourceName}.`}</p>
+          {job?.state === 'ready' && queue?.photoAlbumId && !queue.source &&
+            <p>Sending sets up a private Telegram chat in Archived Chats for this album if needed.</p>}
+          {possibleDuplicate && <p role="status">{multipleUploads
+            ? 'Possible duplicates. Some files share a name and size with another selected file or a loaded file in this chat.'
+            : 'Possible duplicate. A loaded file in this chat has the same name and size.'}</p>}
         </div>
-        <input ref={picker} type="file" hidden onChange={(event) => {
-          stageFile(event.currentTarget.files?.[0])
-          event.currentTarget.value = ''
-        }} />
-        {!job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose file</button>
-          : job.state === 'sending' ? <div className="saved-progress">
-            <progress aria-label="Upload progress" max={100} value={job.progress} />
-            <button className="button" onClick={() => sendAbort.current?.abort()}>Cancel upload</button>
-          </div> : <div className="saved-actions">
-            {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy)} onClick={sendFile}>
-              {possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
-            </button>}
-            {(job.state === 'failed' || job.state === 'cancelled') && <button className="button primary" disabled={Boolean(busy)} onClick={sendFile}>Retry same transfer</button>}
-            <button className="button" disabled={Boolean(busy)} onClick={() => {
-              setJob(undefined); setError(''); setNotice('')
-            }}>{job.state === 'confirmed' ? 'Done' : 'Dismiss'}</button>
-          </div>}
-      </section>
+      </div>
+      {!queue?.photoAlbumId && <input ref={picker} type="file" multiple hidden onChange={(event) => {
+        stageFiles(event.currentTarget.files)
+        event.currentTarget.value = ''
+      }} />}
+      {!multipleUploads && job?.state === 'ready' && <UploadFilename job={job} label="Filename"
+        disabled={Boolean(busy)} onChange={(name) => renameUpload(0, name)} />}
+      {!queue || !job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose files</button>
+        : job.state === 'sending' ? <div className="saved-progress">
+          <progress aria-label="Upload progress" max={100} value={queue.progress} />
+          {uploaded > 0 && uploaded < job.file.size &&
+            <button className="button" onClick={() => sendAbort.current?.abort(pausedUpload)}>Pause upload</button>}
+          <button className="button" onClick={() => sendAbort.current?.abort()}>Cancel upload</button>
+        </div> : <div className="saved-actions">
+          {job.state === 'ready' && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
+            {multipleUploads ? `Send ${queue.jobs.length} files${possibleDuplicate ? ' anyway' : ''} to` : possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
+          </button>}
+          {job.state === 'ready' && <button className="button" disabled={Boolean(busy)}
+            onClick={() => (queue.photoAlbumId ? photoPicker : picker).current?.click()}>{queue.photoAlbumId ? 'Add more photos' : 'Add more files'}</button>}
+          {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
+            {uploaded ? 'Resume upload' : 'Retry same transfer'}
+          </button>}
+          {job.state === 'uncertain' && queue.index + 1 < queue.jobs.length &&
+            <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index + 1)}>Continue with remaining files</button>}
+          <button className="button" disabled={Boolean(busy)} onClick={() => {
+            setQueue(undefined); setError(''); setNotice('')
+          }}>{job.state === 'confirmed' ? 'Done' : 'Dismiss'}</button>
+        </div>}
+      {multipleUploads && queue && <details className="saved-upload-queue" open={job?.state === 'ready'}>
+        <summary>{queue.jobs.filter((item) => item.state === 'confirmed').length} of {queue.jobs.length} files confirmed</summary>
+        <ol>
+          {queue.jobs.map((item, index) => <li key={`${item.id.low}:${item.id.high}`}>
+            {item.state === 'ready' && <div className="saved-upload-row">
+              <UploadFilename job={item} label={`Filename for ${item.file.name}`}
+                disabled={Boolean(busy)} onChange={(name) => renameUpload(index, name)} />
+              {job?.state === 'ready' && <button className="button" disabled={Boolean(busy)}
+                aria-label={`Remove ${uploadName(item) || item.file.name} from upload`} onClick={() => removeUpload(item.id)}>Remove</button>}
+            </div>}
+            {item.state === 'ready' ? '' : `${item.name} · `}{formatSize(item.file.size)} · {uploadStateLabel[item.state]}
+          </li>)}
+        </ol>
+      </details>}
+    </section>}
 
-      <div className="saved-tools">
+    {!browsingAlbums && <div className="saved-tools saved-filters">
+      <div className="search saved-search">
+        <Search size={19} aria-hidden="true" />
         <input type="search" placeholder="Search loaded files" aria-label={`Search ${sourceName}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-        <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
-          <option value="all">All files</option><option value="favorites">Favorites</option>
-          {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
-        </select></label>
-        {tags.length > 0 && <label>Tag <select aria-label="Filter by tag" value={tagFilter} onChange={(event) => setTagFilter(event.currentTarget.value)}>
-          <option value="">All tags</option>
-          {tags.map((tag) => <option key={tag}>{tag}</option>)}
-        </select></label>}
-        {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
+        {search && <button className="icon-button" aria-label="Clear loaded-file search" onClick={() => setSearch('')}><X size={17} aria-hidden="true" /></button>}
       </div>
-      {batch && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
-        onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
-        onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
-        onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
-        onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
-      {media.length > 0 && client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite}
-        renderThumbnail={(file) => <SavedThumbnail session={client} file={file} />} />}
-      {documents.length > 0 && <section className="documents saved-documents">
-        {media.length > 0 && <h2>Other files</h2>}
-        <FileList files={documents} folders={folders} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite} />
-      </section>}
-      {visible.length === 0 && <div className="empty">
-        <span className="empty-icon"><Images size={25} aria-hidden="true" /></span>
-        <h2>{term || tagFilter || filter !== 'all' ? 'No matching files' : 'No files on this page'}</h2>
-        {offset && <p>Older messages may contain more files.</p>}
-      </div>}
-      {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
+      {!showAlbums && <button className="button" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}>Search linked chats</button>}
+      <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
+        <option value="all">All files</option><option value="favorites">Favorites</option>
+        {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
+      </select></label>
+      {tags.length > 0 && <label>Tag <select aria-label="Filter by tag" value={tagFilter} onChange={(event) => setTagFilter(event.currentTarget.value)}>
+        <option value="">All tags</option>
+        {tags.map((tag) => <option key={tag}>{tag}</option>)}
+      </select></label>}
+      {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
+    </div>}
+    {!insideArchive && <div className="saved-management">
+      <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}
+        groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
+      <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
+        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
+        onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
+        onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
+    </div>}
+    {!browsingAlbums && <>
+    {albumPhotos && <h2 className="saved-photo-heading">Photos</h2>}
+    {batch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
+      download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
+      onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
+      onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
+      onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
+      onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
+    {media.length > 0 && client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite}
+      renderThumbnail={(file) => <SavedThumbnail session={client} file={file} />} />}
+    {documents.length > 0 && <section className="documents saved-documents">
+      {media.length > 0 && <h2>Other files</h2>}
+      <FileList files={documents} folders={folders} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite} />
+    </section>}
+    {visible.length === 0 && <div className="empty">
+      <span className="empty-icon"><Images size={25} aria-hidden="true" /></span>
+      <h2>{term || tagFilter || filter !== 'all' ? 'No matching files' : albumPhotos ? 'No photos on this page' : 'No files on this page'}</h2>
+      {term || tagFilter || filter !== 'all'
+        ? <button className="button" onClick={() => { setSearch(''); setFilter('all'); setTagFilter('') }}>Clear filters</button>
+        : <p>{offset ? 'Older messages may contain more files.' : archiveChat ? 'Refresh to check for files added in Telegram.' : albumPhotos ? 'Choose Add photos to upload here.' : 'Choose files above to add the first attachment to this chat.'}</p>}
+    </div>}
+    {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     </>}
-
-    {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={sourceName}
-      organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setError('') }}
-      onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }))}
-      onTags={(input) => organize([selected.id], (record) => ({ ...record, tags: parseTags(input) }))} />}
+    {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
+      onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
+    {creatingAlbum && <FolderForm parentName={newAlbumParent} busy={Boolean(busy)} error={error} onCreate={createAlbum}
+      onClose={() => { if (!pending.current) { setCreatingAlbum(false); setError('') } }} />}
+    {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
+      organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setLinkedSelection(undefined); setError('') }}
+      onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }), selectedDefaultFolder)}
+      onTags={(input) => organize([selected.id], (record) => ({ ...record, tags: parseTags(input) }), selectedDefaultFolder)} />}
+    </div>
   </main>
 }

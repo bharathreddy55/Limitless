@@ -1,21 +1,40 @@
 import { InputMedia, Long, Photo, RawDocument, networkMiddlewares, tl, type Chat, type FileLocation, type Message } from '@mtcute/web'
 import { createConnection, TelegramError } from './connection'
-import { androidDevice, isAndroidApp } from '../android-device'
+import { deviceName, nativeDevice, isNativeApp } from '../native-device'
 import type { RemoteDisplayFile } from '../library'
 import type { TelegramChatAddress } from '../storage'
+import { encryptedIndexCaption, encryptedIndexFilename, encryptedIndexSizeLimit } from './encrypted-index'
+import { canResumeUpload, createUploadParts } from './resumable-upload'
 
 const PAGE_SIZE = 30
 export const downloadLimit = 100 * 1024 * 1024
 export const previewLimit = 16 * 1024 * 1024
 const thumbnailLimit = 256 * 1024
+const downloadPartKiB = 256
+const downloadPartBytes = downloadPartKiB * 1024
 export type HistoryOffset = { id: number; date: number }
+export type ArchivedChat = { title: string; chatId: number; channelId?: number; archive: true }
+type FileSource = TelegramChatAddress | ArchivedChat | null
 export type UploadId = { low: number; high: number }
+type UploadProgress = (sent: number, total: number) => void
+export type StagedUpload = {
+  readonly uploaded: number
+  reset(): void
+  run(signal: AbortSignal, onProgress: UploadProgress): Promise<SavedFile>
+}
 export type SavedFile = RemoteDisplayFile & {
   accountId: number
   messageId: number
   media: RawDocument | Photo
-  source: TelegramChatAddress | null
+  source: FileSource
 }
+type DownloadBuffer = { parts: Uint8Array<ArrayBuffer>[]; received: number }
+export type ResumableDownload = {
+  readonly received: number
+  run(signal: AbortSignal, onProgress: (received: number, total: number) => void): Promise<Blob>
+}
+
+const emptyDownload = (): DownloadBuffer => ({ parts: [], received: 0 })
 
 export function newUploadId(): UploadId {
   const [low, high] = crypto.getRandomValues(new Int32Array(2))
@@ -40,7 +59,12 @@ export function groupCreationRejected(error: unknown) {
 
 const groupDescription = (id: string) => `Limitless subgroup ${id}`
 
-function savedFile(accountId: number, message: Message, source: TelegramChatAddress | null): SavedFile | undefined {
+function isEncryptedIndexMessage(accountId: number, message: Message) {
+  return message.chat.id === accountId && message.text === encryptedIndexCaption &&
+    message.media instanceof RawDocument && message.media.fileName === encryptedIndexFilename
+}
+
+function savedFile(accountId: number, message: Message, source: FileSource): SavedFile | undefined {
   const media = message.media
   if (message.chat.id !== (source?.chatId ?? accountId) || !(media instanceof Photo || media instanceof RawDocument)) return
   return {
@@ -59,11 +83,11 @@ function savedFile(accountId: number, message: Message, source: TelegramChatAddr
 }
 
 async function appTelegramConfig(): Promise<{ apiId: number; apiHash: string }> {
-  if (isAndroidApp) {
+  if (isNativeApp) {
     try {
-      return await androidDevice.readConfig()
+      return await nativeDevice.readConfig()
     } catch {
-      throw new TelegramError('Android could not load the Telegram setup. Choose the setup file again.')
+      throw new TelegramError(`${deviceName} could not load the Telegram setup. Choose the setup file again.`)
     }
   }
   const response = await fetch('/__limitless/telegram-config', {
@@ -78,7 +102,8 @@ async function appTelegramConfig(): Promise<{ apiId: number; apiHash: string }> 
 
 export async function createSavedSession() {
   const { apiId, apiHash } = await appTelegramConfig()
-  const connection = createConnection('production', apiId, apiHash, {
+  const { TelegramClient } = await import('./client-constructor')
+  const connection = createConnection(TelegramClient, 'production', apiId, apiHash, {
     middlewares: [
       (ctx, next) => next({ ...ctx, params: {
         ...ctx.params,
@@ -93,18 +118,26 @@ export async function createSavedSession() {
   })
   const { client } = connection
   const groupPeers = new Map<number, tl.RawInputPeerChannel>()
+  const archivePeers = new Map<number, tl.TypeInputPeer | null>()
 
   function rememberGroup(chat: Chat, peer: tl.RawInputPeerChannel): TelegramChatAddress {
     groupPeers.set(chat.id, peer)
     return { chatId: chat.id, channelId: peer.channelId }
   }
 
-  async function inputPeer(source: TelegramChatAddress | null): Promise<'self' | tl.RawInputPeerChannel> {
+  async function inputPeer(source: FileSource, signal?: AbortSignal): Promise<'self' | tl.TypeInputPeer> {
+    signal?.throwIfAborted()
     if (!source) return 'self'
+    if ('archive' in source) {
+      const peer = archivePeers.get(source.chatId)
+      if (peer === undefined) throw new TelegramError('This chat is no longer in the archive. Refresh your albums.')
+      return peer ?? await client.resolvePeer(source.chatId)
+    }
     const cached = groupPeers.get(source.chatId)
     if (cached) return cached
     // Access hashes belong to the current Telegram sign-in. Resolve the saved ID again after a new sign-in.
     for await (const { peer: chat } of client.iterDialogs({ archived: 'keep' })) {
+      signal?.throwIfAborted()
       if (chat.type !== 'chat' || chat.raw._ !== 'channel' || chat.raw.id !== source.channelId) continue
       const peer = privateGroupPeer(chat)
       if (!peer || chat.id !== source.chatId) break
@@ -119,31 +152,79 @@ export async function createSavedSession() {
   }
 
   async function downloadWithin(media: FileLocation, mime: string, limit: number, signal: AbortSignal,
-    stallTimeout: number, progressCallback?: (received: number, total: number) => void) {
-    const parts: Uint8Array<ArrayBuffer>[] = []
-    let received = 0
-    // Telegram's partial-download limit has alignment constraints. Bound the iterator instead.
-    for await (const chunk of client.downloadAsIterable(media, { abortSignal: signal, stallTimeout, progressCallback })) {
-      received += chunk.length
-      if (received > limit) throw new TelegramError('This file exceeds the size limit for this action.')
-      parts.push(Uint8Array.from(chunk))
+    stallTimeout: number, onProgress?: (received: number, total: number) => void, checkpoint?: DownloadBuffer) {
+    const buffer = checkpoint ?? emptyDownload()
+    const size = media.fileSize
+    if (size !== undefined && buffer.received) onProgress?.(buffer.received, size)
+    if (size !== buffer.received) {
+      const resume = checkpoint && { offset: buffer.received, partSize: downloadPartKiB }
+      for await (const chunk of client.downloadAsIterable(media, { abortSignal: signal, stallTimeout, ...resume })) {
+        if (signal.aborted) throw signal.reason
+        const received = buffer.received + chunk.length
+        if (received > limit) throw new TelegramError('This file exceeds the size limit for this action.')
+        if (size !== undefined && (received > size || (checkpoint && chunk.length !== Math.min(downloadPartBytes, size - buffer.received)))) {
+          throw new TelegramError('Telegram returned an incomplete file part. Try downloading again.')
+        }
+        buffer.parts.push(Uint8Array.from(chunk))
+        buffer.received = received
+        onProgress?.(received, size ?? Number.NaN)
+      }
     }
     if (signal.aborted) throw signal.reason
-    if (media.fileSize !== undefined && media.fileSize !== received) {
+    if (size !== undefined && size !== buffer.received) {
       throw new TelegramError('The download stopped before the complete file arrived. Try again.')
     }
-    return new Blob(parts, { type: mime })
+    return new Blob(buffer.parts, { type: mime })
+  }
+
+  async function currentFile(file: SavedFile, signal: AbortSignal) {
+    checkAccount(file)
+    const [message] = await client.getMessages(await inputPeer(file.source), [file.messageId])
+    if (signal.aborted) throw signal.reason
+    return message ? savedFile(file.accountId, message, file.source) : undefined
+  }
+
+  async function sendDocument(file: File, id: UploadId, source: TelegramChatAddress | null, signal: AbortSignal,
+    { input = file, progressCallback, caption }: { input?: File | tl.RawInputFileBig; progressCallback?: UploadProgress; caption?: string } = {}) {
+    const peer = await inputPeer(source)
+    signal.throwIfAborted()
+    return client.sendMedia(peer, InputMedia.document(input, {
+      fileName: file.name,
+      fileMime: file.type || 'application/octet-stream',
+    }), { randomId: Long.fromBits(id.low, id.high), abortSignal: signal, progressCallback, caption })
   }
 
   return {
     requestCode: connection.requestCode,
+    resendCode: connection.resendCode,
     submitCode: connection.submitCode,
     submitPassword: connection.submitPassword,
     get accountId() { return connection.accountId },
+    get authorized() { return connection.authorized },
     close: connection.close,
+    verifySession: connection.verifySession,
     reconnect: connection.reconnect,
     resume: connection.resume,
     exportSession: () => client.exportSession(),
+
+    async archivedChats(signal: AbortSignal) {
+      const chats = new Map<number, ArchivedChat>()
+      const peers = new Map<number, tl.TypeInputPeer | null>()
+      for await (const { peer: chat } of client.iterDialogs({ archived: 'only' })) {
+        signal.throwIfAborted()
+        if (chat.type !== 'chat') continue
+        if (chat.raw._ !== 'chat' && chat.raw._ !== 'channel' && chat.raw._ !== 'community') continue
+        const channel = chat.raw._ !== 'chat' ? chat.raw : undefined
+        const peer = channel && (chat.isMin || !channel.accessHash) ? null : chat.inputPeer
+        if (peer && peer._ !== 'inputPeerChannel' && peer._ !== 'inputPeerChat') continue
+        peers.set(chat.id, peer)
+        chats.set(chat.id, { archive: true, chatId: chat.id, title: chat.displayName, channelId: channel?.id })
+      }
+      signal.throwIfAborted()
+      archivePeers.clear()
+      for (const [id, peer] of peers) archivePeers.set(id, peer)
+      return [...chats.values()]
+    },
 
     async createSubgroup(title: string, id: string) {
       const chat = await client.createSupergroup({ title, description: groupDescription(id) })
@@ -164,10 +245,33 @@ export async function createSavedSession() {
       await client.archiveChats(await inputPeer(source))
     },
 
-    async page(offset?: HistoryOffset, source: TelegramChatAddress | null = null) {
+    async uploadEncryptedIndex(file: File, id: UploadId) {
+      const message = await sendDocument(file, id, null, AbortSignal.timeout(120000), { caption: encryptedIndexCaption })
+      if (!isEncryptedIndexMessage(connection.accountId, message)) {
+        throw new TelegramError('Telegram did not confirm the encrypted backup in Saved Messages.')
+      }
+    },
+
+    async latestEncryptedIndex() {
       const account = connection.accountId
-      const page = await client.getHistory(await inputPeer(source), { limit: PAGE_SIZE, offset })
+      const recent = await client.getHistory('self', { limit: PAGE_SIZE })
+      const stored = recent.find((message) => isEncryptedIndexMessage(account, message)) ??
+        (await client.searchMessages({ chatId: 'self', query: encryptedIndexCaption, filter: { _: 'inputMessagesFilterDocument' }, limit: 100 }))
+          .filter((message) => isEncryptedIndexMessage(account, message)).sort((a, b) => b.id - a.id)[0]
+      if (!stored || !(stored.media instanceof RawDocument)) throw new TelegramError('No encrypted Limitless backup was found in Saved Messages.')
+      const { media } = stored
+      if (media.fileSize !== undefined && media.fileSize > encryptedIndexSizeLimit) throw new TelegramError('The encrypted backup exceeds the size limit.')
+      return downloadWithin(media, 'application/octet-stream', encryptedIndexSizeLimit, AbortSignal.timeout(120000), 30000)
+    },
+
+    async page(offset?: HistoryOffset, source: FileSource = null, signal?: AbortSignal) {
+      const account = connection.accountId
+      const peer = await inputPeer(source, signal)
+      signal?.throwIfAborted()
+      const page = await client.getHistory(peer, { limit: PAGE_SIZE, offset })
+      signal?.throwIfAborted()
       const files = page.flatMap((message) => {
+        if (!source && isEncryptedIndexMessage(account, message)) return []
         const file = savedFile(account, message, source)
         return file ? [file] : []
       })
@@ -188,31 +292,70 @@ export async function createSavedSession() {
       return missing
     },
 
-    async upload(file: File, id: UploadId, signal: AbortSignal, onProgress: (sent: number, total: number) => void, source: TelegramChatAddress | null = null) {
+    createUpload(file: File, id: UploadId, source: TelegramChatAddress | null): StagedUpload {
       const account = connection.accountId
-      const message = await client.sendMedia(await inputPeer(source), InputMedia.document(file, {
-        fileName: file.name,
-        fileMime: file.type || 'application/octet-stream',
-      }), {
-        randomId: Long.fromBits(id.low, id.high),
-        abortSignal: signal,
-        progressCallback: onProgress,
-      })
-      const confirmed = savedFile(account, message, source)
-      if (!confirmed) throw new TelegramError('Telegram returned an unexpected message. Refresh the current chat before sending again.')
-      return confirmed
+      const parts = canResumeUpload(file) ? createUploadParts(client, file, () => {
+        const { low, high } = newUploadId()
+        return Long.fromBits(low, high)
+      }) : undefined
+      return {
+        get uploaded() { return parts?.uploaded ?? 0 },
+        reset() { parts?.reset() },
+        async run(signal, onProgress) {
+          if (connection.accountId !== account) throw new TelegramError('Reconnect the account that started this upload.')
+          const input = await parts?.send(signal, onProgress)
+          try {
+            const message = await sendDocument(file, id, source, signal, { input, progressCallback: onProgress })
+            const confirmed = savedFile(account, message, source)
+            if (!confirmed) throw new TelegramError('Telegram returned an unexpected message. Refresh the current chat before sending again.')
+            return confirmed
+          } catch (error) {
+            if (parts && tl.RpcError.is(error) && /^(?:FILE_PART_\d+_MISSING|FILE_ID_INVALID)$/.test(error.text)) {
+              parts.reset()
+              throw new TelegramError('Telegram lost the staged upload parts. Retry to upload the file from the beginning.')
+            }
+            throw error
+          }
+        },
+      }
     },
 
-    async download(file: SavedFile, limit: number, signal: AbortSignal, onProgress: (received: number, total: number) => void) {
-      checkAccount(file)
-      const [message] = await client.getMessages(await inputPeer(file.source), [file.messageId])
-      if (signal.aborted) throw signal.reason
-      const current = message && savedFile(file.accountId, message, file.source)
+    async download(file: SavedFile, limit: number, signal: AbortSignal, onProgress?: (received: number, total: number) => void) {
+      const current = await currentFile(file, signal)
       if (!current) throw new TelegramError('This file is no longer available in the Telegram chat. Refresh the list.')
       if (current.bytes !== undefined && current.bytes > limit) {
         throw new TelegramError(`This action supports up to ${limit / 1048576} MiB. Open larger files in Telegram.`)
       }
       return downloadWithin(current.media, current.mime, limit, signal, 30000, onProgress)
+    },
+
+    createDownload(file: SavedFile): ResumableDownload {
+      let buffer = emptyDownload()
+      let version: string | undefined
+      return {
+        get received() { return buffer.received },
+        async run(signal, onProgress) {
+          const current = await currentFile(file, signal)
+          if (!current) {
+            buffer = emptyDownload()
+            throw new TelegramError('This file is no longer available in the Telegram chat. Refresh the list.')
+          }
+          const { media, bytes } = current
+          const nextVersion = `${media instanceof Photo ? 'photo' : 'document'}:${media.raw.id}:${bytes}`
+          if (buffer.received && version !== nextVersion) {
+            buffer = emptyDownload()
+            throw new TelegramError('The Telegram attachment changed. The partial download was discarded. Refresh the list before downloading again.')
+          }
+          if (bytes !== undefined && bytes > downloadLimit) {
+            throw new TelegramError('This action supports up to 100 MiB. Open larger files in Telegram.')
+          }
+          version = nextVersion
+          // Only reuse full, aligned parts of an attachment with a known size.
+          const content = await downloadWithin(media, current.mime, downloadLimit, signal, 30000, onProgress, bytes === undefined ? undefined : buffer)
+          buffer = emptyDownload()
+          return content
+        },
+      }
     },
 
     async thumbnail(file: SavedFile, signal: AbortSignal) {

@@ -1,10 +1,10 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
 type TelegramConfig = { apiId: number; apiHash: string }
-export type AndroidStatus = { configured: boolean; savedSession: boolean }
+export type DeviceStatus = { configured: boolean; savedSession: boolean }
 
 interface LimitlessDevice {
-  status(): Promise<AndroidStatus>
+  status(): Promise<DeviceStatus>
   configure(config: TelegramConfig): Promise<void>
   readConfig(): Promise<TelegramConfig>
   readSession(): Promise<{ session?: string }>
@@ -13,22 +13,27 @@ interface LimitlessDevice {
   beginFile(options: { name: string; mime: string; size: string }): Promise<{ key: string }>
   appendFile(options: { key: string; data: string }): Promise<void>
   saveFile(options: { key: string }): Promise<{ saved: boolean; location: string }>
-  shareFile(options: { key: string }): Promise<void>
+  shareFile(options: { key: string }): Promise<{ shared: boolean } | void>
   discardFile(options: { key: string }): Promise<void>
 }
 
-export const isAndroidApp = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
-export const androidDevice = registerPlugin<LimitlessDevice>('LimitlessDevice')
+const platform = Capacitor.getPlatform()
+const isIOSApp = platform === 'ios'
+export const isNativeApp = isIOSApp || platform === 'android'
+export const deviceName = isIOSApp ? 'iOS' : 'Android'
+export const deviceSaveLabel = isIOSApp ? 'Save to Files' : 'Save to Downloads'
+export const nativeDevice = registerPlugin<LimitlessDevice>('LimitlessDevice')
 
-export async function importAndroidSetup(file: File) {
-  if (file.size > 4096) throw new Error('Choose the Limitless Android setup file.')
+export async function importDeviceSetup(file: File) {
+  const invalidSetup = `Choose the Limitless ${deviceName} setup file.`
+  if (file.size > 4096) throw new Error(invalidSetup)
   let data: (TelegramConfig & { format: string; version: number }) | undefined
   try { data = JSON.parse(await file.text()) } catch { /* The file is checked below. */ }
   if (data?.format !== 'limitless-android-setup' || data.version !== 1 || !Number.isInteger(data.apiId)
     || data.apiId < 1 || data.apiId > 2_147_483_647 || typeof data.apiHash !== 'string' || !/^[a-f\d]{32}$/i.test(data.apiHash)) {
-    throw new Error('Choose the Limitless Android setup file.')
+    throw new Error(invalidSetup)
   }
-  await androidDevice.configure({ apiId: data.apiId, apiHash: data.apiHash })
+  await nativeDevice.configure({ apiId: data.apiId, apiHash: data.apiHash })
 }
 
 function encodeChunk(bytes: Uint8Array) {
@@ -39,21 +44,28 @@ function encodeChunk(bytes: Uint8Array) {
   return btoa(binary)
 }
 
-export async function exportAndroidFile(file: Blob, name: string, action: 'save' | 'share') {
-  const { key } = await androidDevice.beginFile({ name, mime: file.type, size: String(file.size) })
+let exportingFile = false
+
+export async function exportDeviceFile(file: Blob, name: string, action: 'save' | 'share') {
+  if (exportingFile) throw new Error('Finish saving or sharing the current file first.')
+  exportingFile = true
+  let key: string | undefined
   try {
+    const transfer = await nativeDevice.beginFile({ name, mime: file.type, size: String(file.size) })
+    key = transfer.key
     const chunkBytes = 256 * 1024
     for (let start = 0; start < file.size; start += chunkBytes) {
       const bytes = new Uint8Array(await file.slice(start, start + chunkBytes).arrayBuffer())
-      await androidDevice.appendFile({ key, data: encodeChunk(bytes) })
+      await nativeDevice.appendFile({ key, data: encodeChunk(bytes) })
     }
     if (action === 'share') {
-      await androidDevice.shareFile({ key })
-      return 'Share sheet opened.'
+      const result = await nativeDevice.shareFile({ key })
+      return result ? result.shared ? 'File shared.' : 'Share cancelled.' : 'Share sheet opened.'
     }
-    const result = await androidDevice.saveFile({ key })
+    const result = await nativeDevice.saveFile({ key })
     return result.saved ? `Saved to ${result.location}.` : 'Save cancelled.'
   } finally {
-    await androidDevice.discardFile({ key }).catch(() => {})
+    if (key !== undefined) await nativeDevice.discardFile({ key }).catch(() => {})
+    exportingFile = false
   }
 }

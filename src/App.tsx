@@ -2,10 +2,11 @@ import { lazy, Suspense, useEffect, useRef, useState, type DragEvent } from 'rea
 import { Album, ArrowLeft, ChevronDown, Files, HardDrive, Heart, Image, Images, Infinity, Plus, Search, Send, Settings as SettingsIcon, Upload, X } from 'lucide-react'
 import { FileDetails, FolderForm, Settings } from './components'
 import { AlbumGrid, FileList, MediaGallery } from './Gallery'
+import { WorkspaceBoundary } from './telegram/WorkspaceBoundary'
 import { formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
-import { addFiles, addFolder, loadLibrary, putFile, putTheme, removeFile } from './storage'
+import { addFiles, addFolder, loadLibrary, loadLocalFiles, putFile, putTheme, removeFile } from './storage'
 
-const SavedMessages = lazy(() => import('./telegram/SavedMessages'))
+const SavedMessages = lazy(() => import('./telegram/TabWorkspace'))
 
 const destinations = [
   { id: 'gallery', name: 'Gallery', icon: Images },
@@ -40,6 +41,7 @@ export function App() {
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [showTelegram, setShowTelegram] = useState(true)
+  const [localState, setLocalState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const fileInput = useRef<HTMLInputElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const dragDepth = useRef(0)
@@ -58,8 +60,12 @@ export function App() {
   }, [theme])
 
   useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [showTelegram, destination, albumId])
+
+  useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !dialog && searchInput.current) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !showTelegram && !dialog && searchInput.current) {
         event.preventDefault()
         searchInput.current.focus()
         searchInput.current.select()
@@ -67,7 +73,7 @@ export function App() {
     }
     window.addEventListener('keydown', focusSearch)
     return () => window.removeEventListener('keydown', focusSearch)
-  }, [dialog])
+  }, [dialog, showTelegram])
 
   async function save(work: () => Promise<void>, fallback: string) {
     if (pendingWrite.current) return
@@ -122,13 +128,12 @@ export function App() {
 
   function createFolder(name: string) {
     if (!library || !name) return
-    if (library.folders.some((folder) => (folder.parentId ?? null) === albumId && fileNameOrder.compare(folder.name, name) === 0)) {
-      setError('An album with that name already exists here.')
-      return
-    }
     const folder = makeFolder(name, library.folders.length, albumId)
     void save(async () => {
-      await addFolder(folder)
+      if (!await addFolder(folder)) {
+        setError('An album with that name already exists here.')
+        return
+      }
       setLibrary((current) => current && { ...current, folders: [...current.folders, folder] })
       closeDialog()
       navigate('albums', folder.id)
@@ -160,6 +165,19 @@ export function App() {
 
   function hasFiles(event: DragEvent) {
     return event.dataTransfer.types.includes('Files')
+  }
+
+  async function openLocal() {
+    setShowTelegram(false)
+    if (localState === 'ready' || localState === 'loading') return
+    setLocalState('loading')
+    try {
+      const files = await loadLocalFiles()
+      setLibrary(current => current && { ...current, files })
+      setLocalState('ready')
+    } catch {
+      setLocalState('failed')
+    }
   }
 
   if (!library) {
@@ -206,16 +224,26 @@ export function App() {
   return (
     <>
     <div hidden={!showTelegram}>
+      {showTelegram && error && <p className="error banner" role="alert">{error}</p>}
+      <WorkspaceBoundary onBack={openLocal}>
       <Suspense fallback={<p className="loading" role="status">Opening Limitless…</p>}>
-        <SavedMessages folders={folders} onBack={() => setShowTelegram(false)} onFoldersRestored={(added) => {
+        <SavedMessages folders={folders} theme={theme} onTheme={changeTheme} themePending={busy || !library}
+          onBack={openLocal} onFoldersChanged={(added) => {
           setLibrary((current) => current && {
             ...current,
             folders: [...new Map([...current.folders, ...added].map((folder) => [folder.id, folder])).values()],
           })
         }} />
       </Suspense>
+      </WorkspaceBoundary>
     </div>
     <div hidden={showTelegram}>
+    {localState !== 'ready' ? <main className="loading">
+      {localState === 'failed' ? <><p role="alert">Couldn’t load the files on this device.</p>
+        <button className="button primary" onClick={openLocal}>Retry local library</button>
+        <button className="button" onClick={() => setShowTelegram(true)}>Telegram</button></>
+        : <p role="status">Opening your local library…</p>}
+    </main> : <>
     <div className="shell" onDragEnter={(event) => {
       if (hasFiles(event)) { event.preventDefault(); dragDepth.current++; setDragging(!pendingWrite.current && !dialog) }
     }} onDragOver={(event) => {
@@ -248,10 +276,10 @@ export function App() {
             : <kbd aria-hidden="true">Ctrl K</kbd>}
         </div>
         <div className="top-actions">
-          <button className="button telegram-entry" aria-label="Saved Messages" onClick={() => setShowTelegram(true)}>
+          <button className="button telegram-entry" aria-label="Telegram" onClick={() => setShowTelegram(true)}>
             <Send size={17} aria-hidden="true" /> <span>Telegram</span>
           </button>
-          <button className="button primary" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={17} /> Import</button>
+          <button className="button primary import-entry" aria-label="Import" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={17} aria-hidden="true" /> <span>Import</span></button>
           <button className="icon-button settings-button" aria-label="Settings" onClick={() => showDialog({ kind: 'settings' })}><SettingsIcon size={21} /></button>
           <input ref={fileInput} type="file" multiple hidden onChange={(event) => {
             importFiles(Array.from(event.currentTarget.files ?? []))
@@ -261,9 +289,10 @@ export function App() {
       </header>
       <aside className="sidebar">
         <nav aria-label="Library navigation">
+          <p className="nav-heading" aria-hidden="true">Local library</p>
           {destinations.map(({ id, name, icon: Icon }) => (
             <button key={id} className="nav-link" aria-current={!term && destination === id ? 'page' : undefined} onClick={() => navigate(id)}>
-              <Icon size={21} aria-hidden="true" /> <span>{name}</span>
+              <span className="nav-icon"><Icon size={21} aria-hidden="true" /></span> <span>{name}</span>
             </button>
           ))}
         </nav>
@@ -273,7 +302,7 @@ export function App() {
       </aside>
       <main className="main">
         {album && !term && <button className="back-link" onClick={() => navigate('albums', parent?.id ?? null)}><ArrowLeft size={16} /> {parent?.name ?? 'All albums'}</button>}
-        <div className="page-head">
+        <div className="page-head local-page-head">
           <div>
             <h1>{title}</h1>
             <p>{albumIndex ? countLabel(childAlbums.length, 'album') : countLabel(visibleFiles.length, destination === 'gallery' && !term ? 'item' : 'file')}</p>
@@ -292,6 +321,11 @@ export function App() {
         <p role="status" className={feedback ? 'feedback' : 'sr-only'}>{feedback}</p>
 
         {childAlbums.length > 0 && !term && destination === 'albums' && <AlbumGrid folders={childAlbums} files={files} onOpen={(folder) => navigate('albums', folder.id)} />}
+        {albumIndex && childAlbums.length === 0 && <div className="empty">
+          <span className="empty-icon"><Album size={27} aria-hidden="true" /></span>
+          <h2>No albums yet</h2>
+          <p>Create an album to collect related files in one place.</p>
+        </div>}
         {!albumIndex && (visibleFiles.length ? <>
           {media.length > 0 && <MediaGallery files={media} flat={Boolean(term) || destination === 'favorites'} busy={busy} onOpen={openFile} onFavorite={favorite} />}
           {documents.length > 0 && <section className="documents">
@@ -302,7 +336,7 @@ export function App() {
           <div className="empty">
             <span className="empty-icon">{term ? <Search size={27} /> : destination === 'favorites' ? <Heart size={27} /> : <Image size={27} />}</span>
             <h2>{term ? 'No matching files' : destination === 'favorites' ? 'No favorites yet' : album ? 'No files in this album' : destination === 'gallery' ? 'Your gallery is empty' : 'No files yet'}</h2>
-            <p>{term ? 'Try a different filename.' : destination === 'favorites' ? 'Tap the heart on a file to keep it here.' : 'Drop files here or import them from your device.'}</p>
+            <p>{term ? 'Try a different filename.' : destination === 'favorites' ? 'Use the heart on a file to keep it here.' : 'Import files from your device to get started.'}</p>
             {term ? <button className="button" onClick={() => setSearch('')}>Clear search</button>
               : destination !== 'favorites' && <button className="button primary" disabled={busy} onClick={() => fileInput.current?.click()}>Import files</button>}
           </div>
@@ -316,6 +350,7 @@ export function App() {
         onMove={(folderId) => updateFile({ ...activeFile, folderId })} onRemove={() => deleteFile(activeFile)}
         onFavorite={() => favorite(activeFile)} onPrevious={previous && (() => openFile(previous))} onNext={next && (() => openFile(next))} />}
     </div>
+    </>}
     </div>
     </>
   )

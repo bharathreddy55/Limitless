@@ -1,0 +1,336 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { chromium } from 'playwright'
+import { preview } from 'vite'
+
+test('web and native sign-in and narrow-screen library controls remain usable', { timeout: 90000 }, async () => {
+  const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, strictPort: true } })
+  try {
+    const { port } = server.httpServer.address()
+    const origin = `http://127.0.0.1:${port}`
+    const browser = await chromium.launch({ executablePath: process.env.LIMITLESS_TEST_CHROMIUM })
+    try {
+      const errors = []
+      let configRequests = 0
+      const open = async (width, platform) => {
+        const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width < 500 })
+        if (platform) await context.addInitScript((platform) => {
+          let configured = false
+          if (platform === 'ios') window.webkit = { messageHandlers: { bridge: {} } }
+          else window.androidBridge = {}
+          window.Capacitor = {
+            PluginHeaders: [{
+              name: 'LimitlessDevice',
+              methods: ['status', 'configure'].map((name) => ({ name, rtype: 'promise' })),
+            }],
+            nativePromise: async (plugin, method, options) => {
+              if (plugin === 'LimitlessDevice' && method === 'status') return { configured, savedSession: false }
+              if (plugin === 'LimitlessDevice' && method === 'configure' && options.apiId === 1) {
+                configured = true
+                return
+              }
+              throw new Error('Unexpected request to the native bridge')
+            },
+          }
+        }, platform)
+        await context.route('**/*', async (route) => {
+          const url = new URL(route.request().url())
+          if (url.origin !== origin) return route.abort()
+          if (url.pathname === '/__limitless/telegram-config') {
+            configRequests++
+            return route.fulfill({ status: 503, body: '' })
+          }
+          return route.continue()
+        })
+        await context.routeWebSocket('**/*', (socket) => socket.close())
+        const page = await context.newPage()
+        page.on('pageerror', (error) => errors.push(error.message))
+        await page.goto(origin)
+        await page.getByRole('heading', { name: 'Sign in to Limitless' }).waitFor()
+        return page
+      }
+
+      const desktop = await open(1280)
+      const sizes = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]
+      const checkReflow = async (page, screen) => {
+        for (const width of sizes) {
+          await page.setViewportSize({ width, height: 640 })
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${screen} overflow at ${width}px`)
+        }
+      }
+      await checkReflow(desktop, 'Sign-in')
+      await desktop.setViewportSize({ width: 320, height: 640 })
+      const submit = desktop.getByRole('button', { name: 'Request sign-in code' })
+      assert.ok(await submit.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight))
+      assert.ok(await desktop.evaluate(() => performance.getEntriesByType('resource')
+        .every(entry => !entry.name.includes('client-constructor'))))
+      assert.ok(await desktop.evaluate(() => performance.getEntriesByType('resource')
+        .every(entry => !entry.name.includes('dolomites.jpg'))))
+      await submit.click()
+      assert.ok(await desktop.getByLabel('Phone number', { exact: true }).evaluate(input => input.validity.valueMissing))
+      await desktop.getByLabel('Country code', { exact: true }).focus()
+      await desktop.keyboard.press('Tab')
+      assert.ok(await desktop.getByLabel('Phone number', { exact: true }).evaluate((input) => input === document.activeElement))
+      await desktop.getByRole('button', { name: 'Local library' }).click()
+      const navigation = desktop.getByRole('navigation', { name: 'Library navigation' })
+      await desktop.getByRole('button', { name: 'Open Dolomites.jpg', exact: true }).waitFor()
+      const favorite = desktop.getByRole('button', { name: 'Favorite Dolomites.jpg', exact: true })
+      assert.equal(await favorite.getAttribute('aria-pressed'), 'true')
+      await favorite.click()
+      await desktop.waitForFunction(() => document.querySelector('[aria-label="Favorite Dolomites.jpg"]')?.getAttribute('aria-pressed') === 'false')
+      await desktop.reload()
+      await desktop.getByRole('button', { name: 'Local library' }).click()
+      await favorite.waitFor()
+      assert.equal(await favorite.getAttribute('aria-pressed'), 'false')
+      assert.ok(await desktop.evaluate(() => performance.getEntriesByType('resource').every(entry => !entry.name.includes('dolomites.jpg'))))
+      for (const name of ['Gallery', 'Files', 'Favorites', 'Albums']) {
+        await navigation.getByRole('button', { name, exact: true }).click()
+        await desktop.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
+        await checkReflow(desktop, name)
+      }
+      await desktop.getByRole('button', { name: 'New album', exact: true }).click()
+      const albumForm = desktop.getByRole('dialog', { name: 'New album' })
+      await albumForm.getByLabel('Album name').fill('   ')
+      assert.ok(await albumForm.getByRole('button', { name: 'Create album' }).isDisabled())
+      await checkReflow(desktop, 'Album dialog')
+      await desktop.keyboard.press('Escape')
+      await desktop.getByRole('button', { name: 'Settings' }).click()
+      await desktop.getByLabel('Dark', { exact: true }).click()
+      await desktop.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+      assert.ok(await desktop.getByLabel('Dark', { exact: true }).isChecked())
+      await desktop.keyboard.press('Escape')
+      await desktop.keyboard.press('Control+k')
+      await desktop.keyboard.insertText('NoSuchFile<&>')
+      await desktop.getByRole('heading', { name: 'No matching files' }).waitFor()
+      await desktop.getByRole('banner').getByRole('button', { name: 'Clear search' }).click()
+      await desktop.getByRole('button', { name: 'Telegram', exact: true }).click()
+      await desktop.getByRole('heading', { name: 'Sign in to Limitless' }).waitFor()
+
+      const mobile = await open(390)
+      assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await mobile.getByLabel('Country code', { exact: true }).selectOption('US')
+      await mobile.getByLabel('Phone number', { exact: true }).fill('5550100101')
+      await mobile.getByRole('button', { name: 'Request sign-in code' }).click()
+      await mobile.getByRole('alert').filter({ hasText: 'Telegram sign-in needs to be configured on this Limitless server.' }).waitFor()
+
+      const setupFile = {
+        name: 'limitless-setup.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify({
+          format: 'limitless-android-setup', version: 1, apiId: 1, apiHash: '0'.repeat(32),
+        })),
+      }
+      for (const [platform, name] of [['ios', 'iOS'], ['android', 'Android']]) {
+        const phone = await open(320, platform)
+        await phone.getByLabel(`Choose ${name} setup file`, { exact: true }).setInputFiles(setupFile)
+        await phone.getByLabel('Phone number', { exact: true }).waitFor()
+        assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        await phone.getByRole('button', { name: 'Local library' }).click()
+        assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        await phone.setViewportSize({ width: 420, height: 844 })
+        assert.ok(await phone.locator('.topbar').evaluate((header) =>
+          header.querySelector('.brand').getBoundingClientRect().right <= header.querySelector('.top-actions').getBoundingClientRect().left))
+        const nav = phone.getByRole('navigation', { name: 'Library navigation' })
+        await nav.getByRole('button', { name: 'Albums' }).click()
+        assert.equal(await nav.getByRole('button', { name: 'Albums' }).getAttribute('aria-current'), 'page')
+        await phone.getByRole('button', { name: 'New album', exact: true }).click()
+        const dialog = phone.getByRole('dialog', { name: 'New album' })
+        await dialog.getByLabel('Album name').fill('Weekend')
+        await dialog.getByRole('button', { name: 'Create album' }).click()
+        await phone.getByRole('heading', { name: 'Weekend', exact: true }).waitFor()
+      }
+
+      assert.equal(configRequests, 1)
+      assert.deepEqual(errors, [])
+
+      // Exercise the production worker and transport adapter with a synthetic account.
+      const shared = await browser.newContext()
+      await shared.route('**/__limitless/telegram-config', route => route.fulfill({ json: { apiId: 1, apiHash: 'a'.repeat(32) } }))
+      await shared.route('**/assets/client-constructor-*.js', route => route.fulfill({
+        contentType: 'text/javascript',
+        body: `export class TelegramClient {
+          async call(request) { return request._ === 'help.getConfig' ? {testMode:false} : {} }
+          async sendCode() { window.codeRequests = (window.codeRequests || 0) + 1; return {type:'app', phoneCodeHash:'fixture'} }
+          async signIn() { return {id:17} }
+          async exportSession() { return 'fixture-session' }
+          async importSession(value) { if (value !== 'fixture-session') throw Error('Wrong session') }
+          async getMe() { return {id:17} }
+          async *iterDialogs({archived}) {
+            if (archived !== 'only') throw Error('Archive filter missing')
+            yield {peer:{type:'user',displayName:'Personal conversation'}}
+            for (const [id, title] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group'],[37,'Kotitheerdham Temple:NOVEMBER::2026::tgstorage'],[38,'Prasanna:Nandu::::tgstorage ']]) {
+              if (id === 34 && window.unarchivedTrip) continue
+              if (id === 38) {
+                yield {peer:{type:'chat',id:-1000000000038,displayName:title,raw:{_:'channel',id},isMin:true}}
+                continue
+              }
+              yield {peer:{type:'chat',id:-id,displayName:title,raw:{_:'chat'},inputPeer:{_:'inputPeerChat',chatId:id}}}
+            }
+          }
+          async resolvePeer(id) { if (id === -1000000000038) return {_:'inputPeerChannel',channelId:38}; throw Error('Unknown chat') }
+          async getHistory(peer) { window.openedChat = peer.chatId ?? peer.channelId; return [] }
+          async notifyLoggedOut() {}
+          async destroy() {}
+        }`,
+      }))
+      await shared.routeWebSocket('**/*', socket => socket.close())
+      const first = await shared.newPage()
+      await first.goto(origin)
+      await first.getByLabel('Country code', { exact: true }).selectOption('US')
+      await first.getByLabel('Phone number', { exact: true }).fill('5550100101')
+      await first.getByRole('button', { name: 'Request sign-in code' }).click()
+      await first.getByLabel('Sign-in code', { exact: true }).fill('12345')
+      await first.getByRole('button', { name: 'Verify and sign in' }).click()
+      const albums = page => page.getByRole('heading', { name: 'Telegram albums', exact: true })
+      await albums(first).waitFor()
+      const themeSwitch = first.getByRole('switch', { name: 'Dark mode' })
+      await first.emulateMedia({ colorScheme: 'dark' })
+      await first.waitForFunction(() => document.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'true')
+      await themeSwitch.click()
+      await first.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+      assert.equal(await themeSwitch.getAttribute('aria-checked'), 'false')
+      await themeSwitch.click()
+      await first.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+      await checkReflow(first, 'Telegram albums')
+      const sidebarNav = first.getByRole('navigation', { name: 'Telegram library' })
+      for (const width of [1280, 320]) {
+        await first.setViewportSize({ width, height: 800 })
+        await first.getByRole('button', { name: 'Hide sidebar' }).click()
+        await sidebarNav.waitFor({ state: 'hidden' })
+        const show = first.getByRole('button', { name: 'Show sidebar' })
+        assert.equal(await show.getAttribute('aria-expanded'), 'false')
+        assert.ok(await first.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        await show.click()
+        await sidebarNav.waitFor()
+        assert.equal(await first.getByRole('button', { name: 'Hide sidebar' }).getAttribute('aria-expanded'), 'true')
+      }
+      await first.setViewportSize({ width: 1280, height: 800 })
+      const albumCard = name => first.locator('.telegram-album-grid').getByRole('button', { name, exact: true })
+      const goBack = async parent => {
+        const back = first.getByRole('button', { name: 'Back to ' + parent, exact: true })
+        assert.equal((await back.innerText()).trim(), 'Back')
+        await back.click()
+      }
+      const coverImage = {
+        name: 'cover.png', mimeType: 'image/png',
+        buffer: Buffer.from((await first.evaluate(() => document.createElement('canvas').toDataURL())).split(',')[1], 'base64'),
+      }
+      const addCover = async () => {
+        await first.getByLabel('Album cover image').setInputFiles(coverImage)
+        await first.getByRole('button', { name: 'Change cover', exact: true }).waitFor()
+      }
+      await first.getByRole('button', { name: 'New album', exact: true }).click()
+      await first.getByLabel('Album name').fill('2026')
+      await first.getByRole('button', { name: 'Create album' }).click()
+      await addCover()
+      await goBack('all albums')
+      assert.equal(await albumCard('2026').count(), 1)
+      assert.equal(await albumCard('2026').locator('img').count(), 1)
+      const origins = first.getByRole('group', { name: 'Album origin' })
+      await origins.getByRole('button', { name: 'Created here', exact: true }).click()
+      assert.equal(await albumCard('2026').count(), 1)
+      assert.equal(await albumCard('Trips').count(), 0)
+      await origins.getByRole('button', { name: 'From Telegram', exact: true }).click()
+      await albumCard('Trips').waitFor()
+      assert.equal(await albumCard('2026').count(), 1)
+      await origins.getByRole('button', { name: 'All', exact: true }).click()
+      for (const name of ['2026', 'November', 'Kotitheerdham Temple']) {
+        await albumCard(name).click()
+        await first.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
+      }
+      await first.getByRole('heading', {name:'No files on this page'}).waitFor()
+      await checkReflow(first, 'Nested Telegram album')
+      await first.setViewportSize({ width: 1280, height: 800 })
+      assert.equal(await first.evaluate(() => window.openedChat), 37)
+      await addCover()
+      await goBack('November')
+      await albumCard('Kotitheerdham Temple').locator('img').waitFor()
+      await albumCard('Kotitheerdham Temple').click()
+      const albumPath = first.getByRole('navigation', { name: 'Album path' })
+      await albumPath.getByRole('button', { name: '2026', exact: true }).click()
+      await first.getByRole('heading', { name: '2026', exact: true, level: 1 }).waitFor()
+      await goBack('all albums')
+      await first.getByRole('searchbox', { name: 'Find albums' }).fill('prasanna')
+      assert.equal(await albumCard('Prasanna').getByText('Nandu').count(), 1)
+      await albumCard('Prasanna').click()
+      const createChild = async name => {
+        await first.getByRole('button', { name: 'New child album', exact: true }).click()
+        await first.getByLabel('Album name').fill(name)
+        await first.getByRole('button', { name: 'Create album', exact: true }).click()
+        await first.getByRole('heading', { level: 1, name, exact: true }).waitFor()
+      }
+      await createChild('Family')
+      await createChild('Reunion')
+      await goBack('Family')
+      await createChild('Birthdays')
+      await goBack('Family')
+      assert.equal(await albumCard('Reunion').count(), 1)
+      await goBack('Prasanna')
+      await albumCard('Photos and files').click()
+      await first.getByRole('heading', {name:'No files on this page'}).waitFor()
+      assert.equal(await first.evaluate(() => window.openedChat), 38)
+      for (const parent of ['Prasanna', 'Nandu', 'all albums']) await goBack(parent)
+      for (const name of ['Trips', 'Japan', 'Tokyo']) await albumCard(name).click()
+      await first.getByRole('heading', {name:'No files on this page'}).waitFor()
+      assert.equal(await first.evaluate(() => window.openedChat), 34)
+      for (const parent of ['Japan', 'Trips', 'all albums']) await goBack(parent)
+      assert.equal(await albumCard('Old group').count(), 2)
+      assert.equal(await albumCard('Personal conversation').count(), 0)
+      await first.evaluate(() => { window.unarchivedTrip = true })
+      await first.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await albumCard('Trips').waitFor({ state: 'detached' })
+      const second = await shared.newPage()
+      await second.goto(origin)
+      await albums(second).waitFor()
+      const secondCard = name => second.locator('.telegram-album-grid').getByRole('button', {name, exact:true})
+      await secondCard('2026').locator('img').waitFor()
+      await secondCard('2026').click()
+      await secondCard('November').click()
+      await secondCard('Kotitheerdham Temple').locator('img').waitFor()
+      await secondCard('Kotitheerdham Temple').click()
+      await second.getByRole('button', { name: 'Remove cover', exact: true }).click()
+      await second.getByRole('button', { name: 'Add cover', exact: true }).waitFor()
+      await second.getByRole('button', { name: 'Back to November', exact: true }).click()
+      assert.equal(await secondCard('Kotitheerdham Temple').locator('img').count(), 0)
+      await second.getByRole('button', { name: 'All albums', exact: true }).click()
+      const sidebar = second.getByRole('navigation', { name: 'Telegram library' })
+      await sidebar.getByRole('button', { name: 'Saved Messages', exact: true }).click()
+      await second.getByRole('heading', { name: 'Saved Messages', exact: true, level: 1 }).waitFor()
+      await sidebar.getByRole('button', { name: 'Albums', exact: true }).click()
+      await albums(second).waitFor()
+      for (const name of ['Nandu', 'Prasanna', 'Family']) await secondCard(name).click()
+      assert.equal(await secondCard('Reunion').count(), 1)
+      assert.equal(await secondCard('Birthdays').count(), 1)
+      await second.reload()
+      await albums(second).waitFor()
+      assert.equal(await second.getByRole('switch', { name: 'Dark mode' }).getAttribute('aria-checked'), 'true')
+      assert.equal(await first.evaluate(() => window.codeRequests), 1)
+      assert.equal(await second.evaluate(() => window.codeRequests || 0), 0)
+      await first.close()
+      const third = await shared.newPage()
+      await third.goto(origin)
+      await albums(third).waitFor()
+      const separateProfile = await browser.newPage()
+      await separateProfile.goto(origin)
+      await separateProfile.getByLabel('Phone number', { exact: true }).waitFor()
+      await second.locator('.account-actions summary').click()
+      await second.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await third.getByLabel('Phone number', { exact: true }).waitFor()
+      await second.getByLabel('Phone number', { exact: true }).waitFor()
+      await third.reload()
+      await third.getByLabel('Phone number', { exact: true }).waitFor()
+      await shared.close()
+
+      const broken = await browser.newPage()
+      await broken.route('**/assets/TabWorkspace-*.js', route => route.abort())
+      await broken.goto(origin)
+      await broken.getByRole('heading', { name: 'Couldn’t open Telegram' }).waitFor()
+      await broken.getByRole('button', { name: 'Local library' }).click()
+      await broken.getByRole('heading', { name: 'Gallery', exact: true }).waitFor()
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await server.close()
+  }
+})

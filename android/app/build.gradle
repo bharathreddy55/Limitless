@@ -1,5 +1,9 @@
 apply plugin: 'com.android.application'
 
+def betaVersionCode = providers.gradleProperty('limitlessBetaVersionCode')
+        .map { it.toInteger() }
+        .orElse(1)
+
 android {
     namespace = "app.limitless.mobile"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -21,6 +25,18 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+        privateRelease {
+            initWith release
+            applicationIdSuffix '.beta'
+            versionNameSuffix '-beta'
+            matchingFallbacks = ['release']
+        }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('privateRelease')) { variant ->
+        variant.outputs.each { output -> output.versionCode.set(betaVersionCode) }
     }
 }
 

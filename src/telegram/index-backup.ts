@@ -4,7 +4,7 @@ import { TelegramError } from './connection'
 
 const format = 'limitless-telegram-index'
 const version = 1
-const sizeLimit = 16 * 1024 * 1024
+export const indexBackupSizeLimit = 16 * 1024 * 1024
 const idPattern = /^[a-z0-9_-]{1,128}$/i
 
 function invalid(): never {
@@ -79,9 +79,17 @@ function readIndex(value: unknown, accountId: number): TelegramIndexData {
 
   const groupIds = new Set<string>()
   const chatIds = new Set<number>()
+  const photoAlbums = new Set<string>()
   const subgroups = list(input.subgroups).map((item): TelegramSubgroup => {
     const group = record(item)
-    const base = { id: id(group.id), albumId: folderId(group.albumId), name: nonempty(group.name, 60) }
+    if (group.purpose !== undefined && group.purpose !== 'album-photos') return invalid()
+    const base: Pick<TelegramSubgroup, 'id' | 'albumId' | 'name' | 'purpose'> = {
+      id: id(group.id), albumId: folderId(group.albumId), name: nonempty(group.name, 60), purpose: group.purpose,
+    }
+    if (base.purpose === 'album-photos') {
+      if (photoAlbums.has(base.albumId)) return invalid()
+      photoAlbums.add(base.albumId)
+    }
     if (groupIds.has(base.id)) return invalid()
     groupIds.add(base.id)
     if (group.state === 'draft') return { ...base, state: 'draft' }
@@ -107,13 +115,14 @@ function readIndex(value: unknown, accountId: number): TelegramIndexData {
     return { id: key, folderId: file.folderId === null ? null : folderId(file.folderId), favorite: file.favorite, tags: parseTags(tags.join(',')) }
   })
 
-  return { folders: [...folders.values()], subgroups, metadata }
+  const albumIds = input.albumIds === undefined ? [] : [...new Set(list(input.albumIds).map(folderId))]
+  return { folders: [...folders.values()], albumIds, subgroups, metadata }
 }
 
 export function createIndexBackup(accountId: number, data: TelegramIndexData) {
   const folders = new Map(data.folders.map((folder) => [folder.id, folder]))
   const included = new Map<string, Folder>()
-  for (const folderId of [...data.metadata.map((file) => file.folderId), ...data.subgroups.map((group) => group.albumId)]) {
+  for (const folderId of [...data.albumIds, ...data.metadata.map((file) => file.folderId), ...data.subgroups.map((group) => group.albumId)]) {
     let current = folders.get(folderId ?? '')
     while (current && !included.has(current.id)) {
       included.set(current.id, current)
@@ -124,12 +133,12 @@ export function createIndexBackup(accountId: number, data: TelegramIndexData) {
   // Reading our export through the same schema keeps extra fields out and guarantees it can be restored.
   const contents = readIndex({ ...data, ...header, folders: [...included.values()] }, accountId)
   const blob = new Blob([JSON.stringify({ ...header, ...contents }, null, 2)], { type: 'application/json' })
-  if (blob.size > sizeLimit) throw new TelegramError('This backup exceeds the 16 MiB limit.')
+  if (blob.size > indexBackupSizeLimit) throw new TelegramError('This backup exceeds the 16 MiB limit.')
   return blob
 }
 
-export async function openIndexBackup(file: File, accountId: number) {
-  if (file.size > sizeLimit) throw new TelegramError('This backup exceeds the 16 MiB limit.')
+export async function openIndexBackup(file: Blob, accountId: number) {
+  if (file.size > indexBackupSizeLimit) throw new TelegramError('This backup exceeds the 16 MiB limit.')
   const text = await file.text()
   let value: unknown
   try {
