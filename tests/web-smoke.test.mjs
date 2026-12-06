@@ -158,12 +158,17 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
           async *iterDialogs({archived}) {
             if (archived !== 'only') throw Error('Archive filter missing')
             yield {peer:{type:'user',displayName:'Personal conversation'}}
-            for (const [id, title] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group'],[37,'Kotitheerdham Temple:NOVEMBER::2026::tgstorage']]) {
+            for (const [id, title] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group'],[37,'Kotitheerdham Temple:NOVEMBER::2026::tgstorage'],[38,'Prasanna:Nandu::::tgstorage ']]) {
               if (id === 34 && window.unarchivedTrip) continue
+              if (id === 38) {
+                yield {peer:{type:'chat',id:-1000000000038,displayName:title,raw:{_:'channel',id},isMin:true}}
+                continue
+              }
               yield {peer:{type:'chat',id:-id,displayName:title,raw:{_:'chat'},inputPeer:{_:'inputPeerChat',chatId:id}}}
             }
           }
-          async getHistory(peer) { window.openedChat = peer.chatId; return [] }
+          async resolvePeer(id) { if (id === -1000000000038) return {_:'inputPeerChannel',channelId:38}; throw Error('Unknown chat') }
+          async getHistory(peer) { window.openedChat = peer.chatId ?? peer.channelId; return [] }
           async notifyLoggedOut() {}
           async destroy() {}
         }`,
@@ -192,6 +197,25 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await first.getByRole('heading', {name:'No files on this page'}).waitFor()
       assert.equal(await first.evaluate(() => window.openedChat), 37)
       for (const parent of ['November', '2026', 'all albums']) await goBack(parent)
+      await albumCard('Nandu').click()
+      await albumCard('Prasanna').click()
+      const createChild = async name => {
+        await first.getByRole('button', { name: 'New child album', exact: true }).click()
+        await first.getByLabel('Album name').fill(name)
+        await first.getByRole('button', { name: 'Create album', exact: true }).click()
+        await first.getByRole('heading', { level: 1, name, exact: true }).waitFor()
+      }
+      await createChild('Family')
+      await createChild('Reunion')
+      await goBack('Family')
+      await createChild('Birthdays')
+      await goBack('Family')
+      assert.equal(await albumCard('Reunion').count(), 1)
+      await goBack('Prasanna')
+      await albumCard('Photos and files').click()
+      await first.getByRole('heading', {name:'No files on this page'}).waitFor()
+      assert.equal(await first.evaluate(() => window.openedChat), 38)
+      for (const parent of ['Prasanna', 'Nandu', 'all albums']) await goBack(parent)
       for (const name of ['Trips', 'Japan', 'Tokyo']) await albumCard(name).click()
       await first.getByRole('heading', {name:'No files on this page'}).waitFor()
       assert.equal(await first.evaluate(() => window.openedChat), 34)
@@ -204,6 +228,10 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       const second = await shared.newPage()
       await second.goto(origin)
       await albums(second).waitFor()
+      const secondCard = name => second.locator('.telegram-album-grid').getByRole('button', {name, exact:true})
+      for (const name of ['Nandu', 'Prasanna', 'Family']) await secondCard(name).click()
+      assert.equal(await secondCard('Reunion').count(), 1)
+      assert.equal(await secondCard('Birthdays').count(), 1)
       await second.reload()
       await albums(second).waitFor()
       assert.equal(await first.evaluate(() => window.codeRequests), 1)

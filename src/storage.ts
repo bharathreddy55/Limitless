@@ -1,4 +1,4 @@
-import { sampleFiles, sampleFolders, type Folder, type Library, type LibraryFile, type Theme } from './library'
+import { makeFolder, sampleFiles, sampleFolders, type Folder, type Library, type LibraryFile, type Theme } from './library'
 
 const stores = ['files', 'folders', 'preferences'] as const
 type Store = typeof stores[number]
@@ -113,6 +113,34 @@ export async function addFolder(folder: Folder, telegramAccount?: number) {
   await done
   return added
 }
+export async function createTelegramAlbum(account: number, parentId: string | null, ancestors: string[], name: string) {
+  const db = await openDatabase()
+  const tx = db.transaction(['folders', 'preferences'], 'readwrite')
+  const done = committed(tx)
+  const store = tx.objectStore('folders')
+  const request = store.getAll()
+  const path: Folder[] = []
+  request.onsuccess = () => {
+    const folders: Folder[] = request.result
+    const sibling = (label: string) => folders.find(folder => (folder.parentId ?? null) === parentId && albumNameOrder.compare(folder.name, label) === 0)
+    const missing: Folder[] = []
+    for (const label of ancestors) {
+      const existing = sibling(label)
+      const folder = existing ?? makeFolder(label, folders.length + missing.length, parentId)
+      if (!existing) missing.push(folder)
+      path.push(folder)
+      parentId = folder.id
+    }
+    if (sibling(name)) { path.length = 0; return }
+    const child = makeFolder(name, folders.length + missing.length, parentId)
+    path.push(child)
+    for (const folder of [...missing, child]) store.add(folder)
+    for (const folder of path) tx.objectStore('preferences').put(folder.id, albumPrefix(account) + folder.id)
+  }
+  await done
+  return path
+}
+
 export const putTheme = (theme: Theme) => write('preferences', (store) => store.put(theme, 'theme'))
 
 export type TelegramMetadata = { id: string; folderId: string | null; favorite: boolean; tags?: string[] }

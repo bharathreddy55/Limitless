@@ -118,7 +118,7 @@ export async function createSavedSession() {
   })
   const { client } = connection
   const groupPeers = new Map<number, tl.RawInputPeerChannel>()
-  const archivePeers = new Map<number, tl.TypeInputPeer>()
+  const archivePeers = new Map<number, tl.TypeInputPeer | null>()
 
   function rememberGroup(chat: Chat, peer: tl.RawInputPeerChannel): TelegramChatAddress {
     groupPeers.set(chat.id, peer)
@@ -130,8 +130,8 @@ export async function createSavedSession() {
     if (!source) return 'self'
     if ('archive' in source) {
       const peer = archivePeers.get(source.chatId)
-      if (!peer) throw new TelegramError('This chat is no longer in the archive. Refresh your albums.')
-      return peer
+      if (peer === undefined) throw new TelegramError('This chat is no longer in the archive. Refresh your albums.')
+      return peer ?? await client.resolvePeer(source.chatId)
     }
     const cached = groupPeers.get(source.chatId)
     if (cached) return cached
@@ -209,15 +209,16 @@ export async function createSavedSession() {
 
     async archivedChats(signal: AbortSignal) {
       const chats = new Map<number, ArchivedChat>()
-      const peers = new Map<number, tl.TypeInputPeer>()
+      const peers = new Map<number, tl.TypeInputPeer | null>()
       for await (const { peer: chat } of client.iterDialogs({ archived: 'only' })) {
         signal.throwIfAborted()
         if (chat.type !== 'chat') continue
-        if (chat.raw._ !== 'chat' && !((chat.raw._ === 'channel' || chat.raw._ === 'community') && !chat.isMin && chat.raw.accessHash)) continue
-        const peer = chat.inputPeer
-        if (peer._ !== 'inputPeerChannel' && peer._ !== 'inputPeerChat') continue
+        if (chat.raw._ !== 'chat' && chat.raw._ !== 'channel' && chat.raw._ !== 'community') continue
+        const channel = chat.raw._ !== 'chat' ? chat.raw : undefined
+        const peer = channel && (chat.isMin || !channel.accessHash) ? null : chat.inputPeer
+        if (peer && peer._ !== 'inputPeerChannel' && peer._ !== 'inputPeerChat') continue
         peers.set(chat.id, peer)
-        chats.set(chat.id, { archive: true, chatId: chat.id, title: chat.displayName, channelId: peer._ === 'inputPeerChannel' ? peer.channelId : undefined })
+        chats.set(chat.id, { archive: true, chatId: chat.id, title: chat.displayName, channelId: channel?.id })
       }
       signal.throwIfAborted()
       archivePeers.clear()

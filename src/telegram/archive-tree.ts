@@ -6,10 +6,17 @@ export type ArchiveBranch = {
   chats: { name: string; chat: ArchivedChat }[]
 }
 
-export function archiveTree(chats: ArchivedChat[], linked: Set<number>) {
+export function archiveTree(chats: ArchivedChat[], linked: Set<number>, localPaths: string[][]) {
   const branch = (): ArchiveBranch => ({ folders: new Map(), chats: [] })
   const root = branch()
   const albumChats: { parent: ArchiveBranch; name: string; chat: ArchivedChat }[] = []
+  for (const path of localPaths) {
+    let parent = root
+    for (const name of path) {
+      if (!parent.folders.has(name)) parent.folders.set(name, branch())
+      parent = parent.folders.get(name)!
+    }
+  }
   for (const chat of chats) {
     if (linked.has(chat.chatId)) continue
     const parts = telegramAlbumPath(chat.title)
@@ -19,8 +26,7 @@ export function archiveTree(chats: ArchivedChat[], linked: Set<number>) {
       if (!parent.folders.has(part)) parent.folders.set(part, branch())
       parent = parent.folders.get(part)!
     }
-    if (chat.title.toLowerCase().endsWith('::tgstorage')) albumChats.push({ parent, name, chat })
-    else parent.chats.push({ name, chat })
+    albumChats.push({ parent, name, chat })
   }
   for (const { parent, name, chat } of albumChats) {
     const folder = parent.folders.get(name)

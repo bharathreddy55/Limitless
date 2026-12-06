@@ -1,5 +1,7 @@
 # Limitless manual testing
 
+- [ ] On the protected Preview, refresh the album grid and locate **Nandu** and **Prasanna** at their expected paths. Compare each path with its original Telegram chat title. Create two sibling albums under an imported album and another child inside one sibling. Reload and check that the children and original files are still accessible.
+
 - [ ] On the protected Preview, open **2026 → November → Kotitheerdham Temple** and verify its files. Add a photo to a newly created nested album and check in Telegram that the chat title starts with the leaf name, follows with its parents, and ends in `::tgstorage`.
 
 - [ ] In your signed-in web Preview, compare the album grid against your Telegram archive. Open an older group and a nested subgroup, verify an original file, then refresh after changing the archive in Telegram. Confirm a linked chat appears only once.

@@ -4,8 +4,8 @@ import { ArrowLeft, ArrowRight, Bookmark, FileUp, FolderOpen, ImagePlus, Images,
 import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
-import { folderPaths, folderSegments, formatSize, isMedia, makeFolder, type Folder } from '../library'
-import { addFolder, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
+import { folderPaths, folderSegments, formatSize, isMedia, type Folder } from '../library'
+import { createTelegramAlbum, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
   updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
@@ -515,16 +515,18 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     if (chat && client) void run('Loading album files…', 'Could not load this album. Choose Refresh to retry.', () => refresh(client, chat))
   }
 
+  const newAlbumParent = archiveChat ? sourceName : archivePath.at(-1) ?? album?.name
+
   function createAlbum(name: string) {
     const client = session.current
     if (!client || !name) return
     void run('Creating album…', 'Could not create this album. Try again.', async () => {
-      const folder = makeFolder(name, folders.length, albumId)
-      if (!await addFolder(folder, client.accountId)) {
-        throw new TelegramError('An album with that name already exists here.')
-      }
-      onFoldersChanged([folder])
-      setAlbumIds((ids) => [...ids, folder.id])
+      const ancestors = archiveChat ? telegramAlbumPath(archiveChat.title) : archivePath
+      const path = await createTelegramAlbum(client.accountId, archiveChat ? null : albumId, ancestors, name)
+      const folder = path.at(-1)
+      if (!folder) throw new TelegramError('An album with that name already exists here.')
+      onFoldersChanged(path)
+      setAlbumIds(ids => [...new Set([...ids, ...path.map(item => item.id)])])
       setCreatingAlbum(false)
       navigateAlbum(folder.id)
     })
@@ -975,9 +977,9 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
             event.currentTarget.value = ''
           }} />
         </>}
-        {showAlbums && !insideArchive && <button className={album ? 'button' : 'button primary saved-new-album'}
+        {(showAlbums || archiveChat) && <button className={newAlbumParent ? 'button' : 'button primary saved-new-album'}
           disabled={Boolean(busy) || Boolean(queue)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
-          <Plus size={18} aria-hidden="true" /> {album ? 'New child album' : 'New album'}
+          <Plus size={18} aria-hidden="true" /> {newAlbumParent ? 'New child album' : 'New album'}
         </button>}
         {showAlbums && <button className="button saved-linked-search" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}><Search size={17} aria-hidden="true" /> Search linked chats</button>}
         <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
@@ -1112,7 +1114,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     </>}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
-    {creatingAlbum && <FolderForm parentName={album?.name} busy={Boolean(busy)} error={error} onCreate={createAlbum}
+    {creatingAlbum && <FolderForm parentName={newAlbumParent} busy={Boolean(busy)} error={error} onCreate={createAlbum}
       onClose={() => { if (!pending.current) { setCreatingAlbum(false); setError('') } }} />}
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
       organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setLinkedSelection(undefined); setError('') }}

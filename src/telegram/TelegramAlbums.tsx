@@ -1,5 +1,5 @@
 import { Bookmark, ChevronRight, FolderOpen, MessagesSquare } from 'lucide-react'
-import type { Folder } from '../library'
+import { folderSegments, type Folder } from '../library'
 import type { TelegramSubgroup } from '../storage'
 import { archiveTree } from './archive-tree'
 import { albumLabel } from './album-title'
@@ -48,7 +48,8 @@ export function TelegramAlbums({ album, folders, albumIds, groups, archived, arc
     .sort((left, right) => left.name.localeCompare(right.name))
   const subgroups = album && !archivePath.length ? groups.filter((group) => group.albumId === album.id && group.purpose !== 'album-photos')
     .sort((left, right) => left.name.localeCompare(right.name)) : []
-  const root = archiveTree(archived, new Set(groups.flatMap(group => 'peer' in group ? [group.peer.chatId] : [])))
+  const localPaths = folderSegments(folders.filter(folder => visibleFolders.has(folder.id)))
+  const root = archiveTree(archived, new Set(groups.flatMap(group => 'peer' in group ? [group.peer.chatId] : [])), [...localPaths.values()].map(path => path.map(albumLabel)))
   const path: string[] = []
   let ancestor = album
   const visited = new Set<string>()
