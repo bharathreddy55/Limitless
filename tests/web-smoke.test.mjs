@@ -143,8 +143,56 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       assert.equal(configRequests, 1)
       assert.deepEqual(errors, [])
 
+      // Exercise the production worker and transport adapter with a synthetic account.
+      const shared = await browser.newContext()
+      await shared.route('**/__limitless/telegram-config', route => route.fulfill({ json: { apiId: 1, apiHash: 'a'.repeat(32) } }))
+      await shared.route('**/assets/client-constructor-*.js', route => route.fulfill({
+        contentType: 'text/javascript',
+        body: `export class TelegramClient {
+          async call(request) { return request._ === 'help.getConfig' ? {testMode:false} : {} }
+          async sendCode() { window.codeRequests = (window.codeRequests || 0) + 1; return {type:'app', phoneCodeHash:'fixture'} }
+          async signIn() { return {id:17} }
+          async exportSession() { return 'fixture-session' }
+          async importSession(value) { if (value !== 'fixture-session') throw Error('Wrong session') }
+          async getMe() { return {id:17} }
+          async notifyLoggedOut() {}
+          async destroy() {}
+        }`,
+      }))
+      await shared.routeWebSocket('**/*', socket => socket.close())
+      const first = await shared.newPage()
+      await first.goto(origin)
+      await first.getByLabel('Country code', { exact: true }).selectOption('US')
+      await first.getByLabel('Phone number', { exact: true }).fill('5550100101')
+      await first.getByRole('button', { name: 'Request sign-in code' }).click()
+      await first.getByLabel('Sign-in code', { exact: true }).fill('12345')
+      await first.getByRole('button', { name: 'Verify and sign in' }).click()
+      const albums = page => page.getByRole('heading', { name: 'Telegram albums', exact: true })
+      await albums(first).waitFor()
+      const second = await shared.newPage()
+      await second.goto(origin)
+      await albums(second).waitFor()
+      await second.reload()
+      await albums(second).waitFor()
+      assert.equal(await first.evaluate(() => window.codeRequests), 1)
+      assert.equal(await second.evaluate(() => window.codeRequests || 0), 0)
+      await first.close()
+      const third = await shared.newPage()
+      await third.goto(origin)
+      await albums(third).waitFor()
+      const separateProfile = await browser.newPage()
+      await separateProfile.goto(origin)
+      await separateProfile.getByLabel('Phone number', { exact: true }).waitFor()
+      await second.locator('.account-actions summary').click()
+      await second.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await third.getByLabel('Phone number', { exact: true }).waitFor()
+      await second.getByLabel('Phone number', { exact: true }).waitFor()
+      await third.reload()
+      await third.getByLabel('Phone number', { exact: true }).waitFor()
+      await shared.close()
+
       const broken = await browser.newPage()
-      await broken.route('**/assets/SavedMessages-*.js', route => route.abort())
+      await broken.route('**/assets/TabWorkspace-*.js', route => route.abort())
       await broken.goto(origin)
       await broken.getByRole('heading', { name: 'Couldn’t open Telegram' }).waitFor()
       await broken.getByRole('button', { name: 'Local library' }).click()

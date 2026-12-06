@@ -4,6 +4,8 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 
 The local file manager includes a date-grouped photo and video gallery, albums, a file list, favorites, search, multi-file import, previews, and downloads. Files and appearance preferences are saved in IndexedDB for the browser profile and address you use.
 
+On Chrome, sign in once and open the same Limitless address in another tab or window in that profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open. Signing out in one tab signs out the others. Incognito windows and different Preview addresses have separate sign-ins.
+
 Run the app from this directory with Node.js 24 and npm.
 
 ```sh

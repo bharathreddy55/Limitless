@@ -19,6 +19,7 @@ import { albumPhotoChat, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
 import { checkBackupPassphrase, encryptIndexBackup, openEncryptedIndex } from './encrypted-index'
 import './saved.css'
+import type { TabLogin } from './TabWorkspace'
 
 type Challenge =
   | CodeChallenge
@@ -94,10 +95,12 @@ function UploadFilename({ job, label, disabled, onChange }: {
   </div>
 }
 
-export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
+export default function SavedMessages({ folders, onBack, onFoldersChanged, sharedLogin, onTabLogin }: {
   folders: Folder[]
   onBack: () => void
   onFoldersChanged: (folders: Folder[]) => void
+  sharedLogin?: TabLogin | null
+  onTabLogin?: (login: TabLogin | null) => void
 }) {
   const session = useRef<SavedSession | null>(null)
   const pending = useRef(false)
@@ -107,6 +110,10 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   const heading = useRef<HTMLHeadingElement>(null)
   const answerField = useRef<HTMLInputElement>(null)
   const [connected, setConnected] = useState(false)
+  const [restoring, setRestoring] = useState(Boolean(sharedLogin))
+  const [restoreAttempt, setRestoreAttempt] = useState(0)
+  const [sharedEnded, setSharedEnded] = useState(false)
+  const alive = useRef(true)
   const [device, setDevice] = useState<DeviceStatus>()
   const [country, setCountry] = useState<CountryCode>('IN')
   const [challenge, setChallenge] = useState<Challenge>()
@@ -144,7 +151,49 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   const sourceAlbum = folders.find((folder) => folder.id === source?.albumId)
   const job = queue?.jobs[queue.index]
 
-  useEffect(() => () => sendAbort.current?.abort(), [])
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      sendAbort.current?.abort()
+      const client = session.current
+      session.current = null
+      void client?.close(false).catch(() => {})
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!sharedLogin) return
+    let active = true
+    async function restore(login: TabLogin) {
+      let client: SavedSession | undefined
+      let adopted = false
+      setRestoring(true)
+      setError('')
+      try {
+        client = await createSavedSession()
+        if (!active) return
+        await client.resume(login.credential)
+        if (!active) return
+        if (client.accountId !== login.account) throw new TelegramError('The account changed. Sign in again.')
+        session.current = client
+        adopted = true
+        await onAuthorized(client, true)
+      } catch (reason) {
+        if (!active) return
+        if (isExpiredTelegramSession(reason)) {
+          onTabLogin?.(null)
+          setSharedEnded(true)
+        }
+        setError(rpcFailure(reason, 'Could not reconnect to Telegram. Check your connection and retry.'))
+      } finally {
+        if (client && !adopted) await client.close(false).catch(() => {})
+        if (active) setRestoring(false)
+      }
+    }
+    void restore(sharedLogin)
+    return () => { active = false }
+  }, [sharedLogin, restoreAttempt])
 
   useEffect(() => { if (challenge) answerField.current?.focus() }, [challenge])
 
@@ -193,6 +242,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
 
   async function refreshOrganization(account: number) {
     const index = await readTelegramIndex(account)
+    if (!alive.current) return index
     onFoldersChanged(index.folders)
     setAlbumIds(index.albumIds)
     setMetadata(index.metadata)
@@ -200,7 +250,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
     return index
   }
 
-  async function onAuthorized(client: SavedSession) {
+  async function onAuthorized(client: SavedSession, restored = false) {
+    if (!alive.current) { await client.close(false); return }
     try {
       if (isNativeApp) {
         try {
@@ -208,6 +259,14 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
           setDevice({ configured: true, savedSession: true })
         } catch {
           setError(`Signed in. ${deviceName} could not save this sign-in for the next launch.`)
+        }
+      }
+      if (!restored && onTabLogin) {
+        try {
+          const credential = await client.exportSession()
+          if (alive.current && session.current === client) onTabLogin({ account: client.accountId, credential })
+        } catch {
+          setError('Signed in on this tab. Limitless could not share the sign-in with other tabs.')
         }
       }
       await refreshOrganization(client.accountId)
@@ -230,6 +289,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
       const client = await createSavedSession()
       try {
         const result = await client.requestCode(phone.number)
+        if (!alive.current) { await client.close(false); return }
         session.current = client
         if (result.kind !== 'signed-in') {
           setChallenge(result)
@@ -304,6 +364,10 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   }
 
   function resetWorkspace() {
+    if (session.current?.authorized) {
+      onTabLogin?.(null)
+      setSharedEnded(true)
+    }
     session.current = null
     setConnected(false)
     setChallenge(undefined)
@@ -787,7 +851,12 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
         </div>
         {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
         {error && <p className="error banner saved-feedback" role="alert">{error}</p>}
-        {challenge ? <form className="saved-auth" key={challenge.kind} method="post" onSubmit={submitChallenge}>
+        {sharedLogin && !sharedEnded ? <div className="saved-auth">
+          {restoring ? <p role="status">Opening your Telegram albums…</p> : <>
+            <button className="button primary" onClick={() => setRestoreAttempt(value => value + 1)}>Retry connection</button>
+            <button className="button" onClick={() => { onTabLogin?.(null); setSharedEnded(true); setError('') }}>Clear browser sign-in</button>
+          </>}
+        </div> : challenge ? <form className="saved-auth" key={challenge.kind} method="post" onSubmit={submitChallenge}>
           <h2>{challenge.kind === 'code' ? 'Enter the Telegram code' : 'Two-step verification'}</h2>
           <p>{challenge.kind === 'code' ? codeInstructions[challenge.delivery] : 'Enter your Telegram two-step verification password.'}</p>
           {challenge.kind === 'code' && challenge.delivery === 'missed_call' && Boolean(challenge.length) && <p>Use the last {challenge.length} digits.</p>}

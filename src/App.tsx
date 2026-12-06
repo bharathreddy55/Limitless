@@ -6,7 +6,7 @@ import { WorkspaceBoundary } from './telegram/WorkspaceBoundary'
 import { formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
 import { addFiles, addFolder, loadLibrary, loadLocalFiles, putFile, putTheme, removeFile } from './storage'
 
-const SavedMessages = lazy(() => import('./telegram/SavedMessages'))
+const SavedMessages = lazy(() => import('./telegram/TabWorkspace'))
 
 const destinations = [
   { id: 'gallery', name: 'Gallery', icon: Images },
