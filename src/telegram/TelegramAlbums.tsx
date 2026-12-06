@@ -1,4 +1,4 @@
-import { Bookmark, ChevronRight, FolderOpen, MessagesSquare, Search, X } from 'lucide-react'
+import { Bookmark, ChevronRight, FolderOpen, MessagesSquare, Search, Send, X } from 'lucide-react'
 import { useState } from 'react'
 import { folderSegments, type Folder } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, type TelegramSubgroup } from '../storage'
@@ -24,6 +24,8 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
   onChat: (id: string) => void
 }) {
   const [search, setSearch] = useState('')
+  const [origin, setOrigin] = useState('All')
+  const [showArchiveNotice, setShowArchiveNotice] = useState(true)
   const foldersById = new Map(folders.map((folder) => [folder.id, folder]))
   const visibleFolders = new Set<string>()
   const childCounts = new Map<string, number>()
@@ -77,18 +79,18 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
       count && `${count} ${count === 1 ? 'subgroup' : 'subgroups'}`,
       photoAlbums.has(folder.id) && 'Photo library',
     ].filter(Boolean).join(' · ') || 'Album'
-    return { key: folder.id, coverKey: albumPathCoverKey([...currentPath, albumLabel(folder.name)]), name: folder.name, color: folder.color, description, open: () => onAlbum(folder.id) }
+    return { key: folder.id, createdHere: true, fromTelegram: Boolean(remote?.fromTelegram), coverKey: albumPathCoverKey([...currentPath, albumLabel(folder.name)]), name: folder.name, color: folder.color, description, open: () => onAlbum(folder.id) }
   })
   const localNames = new Set(children.map(folder => albumLabel(folder.name)))
   for (const [name, child] of branch?.folders ?? []) {
     if (localNames.has(name)) continue
     const count = child.folders.size + child.chats.length
-    cards.push({ key: 'folder:' + name, coverKey: albumPathCoverKey([...currentPath, name]), name, color: 'blue', description: `${count} child ${count === 1 ? 'album' : 'albums'}`, open: () => onFolder(name) })
+    cards.push({ key: 'folder:' + name, createdHere: false, fromTelegram: true, coverKey: albumPathCoverKey([...currentPath, name]), name, color: 'blue', description: `${count} child ${count === 1 ? 'album' : 'albums'}`, open: () => onFolder(name) })
   }
   const counts = new Map<string, number>()
   for (const { name } of branch?.chats ?? []) counts.set(name, (counts.get(name) ?? 0) + 1)
   for (const { name, chat } of branch?.chats ?? []) {
-    cards.push({ key: 'chat:' + chat.chatId, coverKey: albumChatCoverKey(chat.chatId), name, color: 'mint', description: counts.get(name)! > 1 || localNames.has(name) ? 'Chat ' + chat.chatId : 'Photo library', open: () => onArchive(chat) })
+    cards.push({ key: 'chat:' + chat.chatId, createdHere: false, fromTelegram: true, coverKey: albumChatCoverKey(chat.chatId), name, color: 'mint', description: counts.get(name)! > 1 || localNames.has(name) ? 'Chat ' + chat.chatId : 'Photo library', open: () => onArchive(chat) })
   }
   if (finding) {
     cards.length = 0
@@ -103,13 +105,13 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
         const childPath = [...relative, name]
         pending.push({ node: child, path: fullPath, anchor: local ?? anchor, relative: local ? [] : childPath })
         if (fullPath.join(' / ').toLocaleLowerCase().includes(query)) {
-          cards.push({ key: 'match:' + JSON.stringify(fullPath), coverKey: albumPathCoverKey(fullPath), name, color: 'blue', description: path.join(' / ') || 'Top-level album',
+          cards.push({ key: 'match:' + JSON.stringify(fullPath), createdHere: Boolean(local), fromTelegram: child.fromTelegram, coverKey: albumPathCoverKey(fullPath), name, color: 'blue', description: path.join(' / ') || 'Top-level album',
             open: () => local ? onAlbum(local) : onFindArchive(anchor, childPath) })
         }
       }
       for (const { name, chat } of node.chats) {
         if ([...path, name].join(' / ').toLocaleLowerCase().includes(query)) {
-          cards.push({ key: 'chat:' + chat.chatId, coverKey: albumChatCoverKey(chat.chatId), name, color: 'mint', description: path.join(' / ') || 'Top-level album',
+          cards.push({ key: 'chat:' + chat.chatId, createdHere: false, fromTelegram: true, coverKey: albumChatCoverKey(chat.chatId), name, color: 'mint', description: path.join(' / ') || 'Top-level album',
             open: () => onFindArchive(anchor, relative, chat) })
         }
       }
@@ -118,13 +120,17 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
       if (group.purpose === 'album-photos' || group.state !== 'archived') continue
       const path = localPaths.get(group.albumId) ?? []
       if ([...path, group.name].join(' / ').toLocaleLowerCase().includes(query)) {
-        cards.push({ key: 'group:' + group.id, coverKey: albumChatCoverKey(group.peer.chatId), name: group.name, color: 'mint', description: path.join(' / '), open: () => onChat(group.id) })
+        cards.push({ key: 'group:' + group.id, createdHere: true, fromTelegram: false, coverKey: albumChatCoverKey(group.peer.chatId), name: group.name, color: 'mint', description: path.join(' / '), open: () => onChat(group.id) })
       }
     }
   }
   cards.sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
 
-  return <div className="telegram-albums">
+  const fromTelegram = cards.filter(card => card.fromTelegram).length
+  const filtered = nested || origin === 'All' ? cards : cards.filter(card => origin === 'Created here' ? card.createdHere : card.fromTelegram)
+  const origins = ['All', 'Created here', 'From Telegram']
+
+  return <div className={nested ? 'telegram-albums' : 'telegram-albums telegram-albums-home'}>
     {!nested && <div className="search telegram-album-search">
       <Search size={18} aria-hidden="true" />
       <input type="search" aria-label="Find albums" placeholder="Find albums" value={search}
@@ -133,25 +139,38 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
         <X size={16} aria-hidden="true" />
       </button>}
     </div>}
-    {cards.length > 0 && <section aria-label={nested ? 'Child albums' : 'Albums'}>
+    {!nested && !finding && showArchiveNotice && fromTelegram > 0 && <div className="telegram-archive-notice">
+      <Send size={17} aria-hidden="true" />
+      <p><strong>{fromTelegram} {fromTelegram === 1 ? 'album includes' : 'albums include'} archived Telegram chats.</strong> Look for the Telegram icon in the grid.</p>
+      <button className="icon-button" type="button" aria-label="Dismiss archive notice" onClick={() => setShowArchiveNotice(false)}><X size={17} aria-hidden="true" /></button>
+    </div>}
+    {!nested && !finding && <button className="telegram-chat-card saved-messages-card" type="button" disabled={busy} onClick={() => onChat('')}>
+      <span className="saved-transfer-icon"><Bookmark size={21} aria-hidden="true" /></span>
+      <span><strong>Saved Messages</strong><small>Your personal Telegram chat</small></span>
+      <ChevronRight size={19} aria-hidden="true" />
+    </button>}
+    {!nested && <div className="telegram-album-origins" role="group" aria-label="Album origin">
+      {origins.map(option => <button key={option} type="button" aria-pressed={origin === option} onClick={() => setOrigin(option)}>{option}</button>)}
+    </div>}
+    {filtered.length > 0 && <section aria-label={nested ? 'Child albums' : 'Albums'}>
       {nested && <h2>Child albums</h2>}
       <div className="telegram-album-grid">
-        {cards.map(card => {
+        {filtered.map(card => {
           const cover = covers.get(card.coverKey)
           return <button key={card.key} type="button" className="telegram-album-card" aria-label={card.name}
             aria-describedby={`album-description-${encodeURIComponent(card.key)}`} disabled={busy} onClick={() => { setSearch(''); card.open() }}>
             <span className={`telegram-album-cover ${card.color}`}>{cover
               ? <img className="album-cover-image" src={cover} alt="" loading="lazy" />
               : <FolderOpen size={28} aria-hidden="true" />}</span>
-            <span className="telegram-album-label"><span><strong>{card.name}</strong><small id={`album-description-${encodeURIComponent(card.key)}`}>{card.description}</small></span>
+            <span className="telegram-album-label"><span><strong>{card.name}</strong><small id={`album-description-${encodeURIComponent(card.key)}`}>{card.description}{card.fromTelegram && <Send className="telegram-card-origin" size={13} role="img" aria-label="From Telegram" />}</small></span>
               <ChevronRight size={19} aria-hidden="true" /></span>
           </button>
         })}
       </div>
     </section>}
     {archiveStatus && <p role="status">{archiveStatus}</p>}
-    {!archiveStatus && finding && cards.length === 0 && <p role="status">No matching albums.</p>}
-    {!archiveStatus && !finding && !showingPhotos && cards.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
+    {!archiveStatus && (finding || (!nested && origin !== 'All')) && filtered.length === 0 && <p role="status">No matching albums.</p>}
+    {!archiveStatus && !finding && (nested || origin === 'All') && !showingPhotos && cards.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
       <span className="empty-icon"><FolderOpen size={23} aria-hidden="true" /></span>
       <h2>{nested ? 'This album is empty' : 'No Telegram albums yet'}</h2>
       <p>{archivePath.length ? 'Refresh to check for album changes.' : album ? 'Choose Add photos to put the first photos here.' : 'Choose New album to get started.'}</p>
@@ -174,10 +193,5 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
       </div>
     </section>}
 
-    {!nested && !finding && <button className="telegram-chat-card saved-messages-card" type="button" disabled={busy} onClick={() => onChat('')}>
-      <span className="saved-transfer-icon"><Bookmark size={21} aria-hidden="true" /></span>
-      <span><strong>Saved Messages</strong><small>Your personal Telegram chat</small></span>
-      <ChevronRight size={19} aria-hidden="true" />
-    </button>}
   </div>
 }

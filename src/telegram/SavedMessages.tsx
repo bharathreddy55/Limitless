@@ -560,6 +560,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     if (id && next?.state !== 'archived') return
     void run('Opening Telegram chat…', 'Could not open this Telegram chat.', async () => {
       await refresh(client, next?.state === 'archived' ? next.peer : null)
+      setArchiveChat(undefined)
+      setArchivePath([])
       setSourceId(id)
       setAlbumId(next?.albumId ?? null)
       setSelection(undefined)
@@ -999,8 +1001,24 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   const canGoBack = !showAlbums || Boolean(album) || insideArchive
   const navigationDisabled = Boolean(busy || queue)
 
-  return <main className="saved-workspace telegram-library">
-    {navigation}
+  return <main className="saved-workspace telegram-library telegram-shell">
+    <aside className="telegram-sidebar">
+      <div className="brand"><span className="brand-icon"><Infinity size={21} aria-hidden="true" /></span> Limitless</div>
+      <nav aria-label="Telegram library" className="telegram-sidebar-nav">
+        <button type="button" aria-current={sourceId !== '' ? 'page' : undefined} disabled={navigationDisabled}
+          onClick={() => openAlbums(null)}><FolderOpen size={18} aria-hidden="true" /> Albums</button>
+        <button type="button" aria-current={sourceId === '' ? 'page' : undefined} disabled={navigationDisabled}
+          onClick={() => changeSource('')}><Bookmark size={18} aria-hidden="true" /> Saved Messages</button>
+        <button type="button" disabled={navigationDisabled} onClick={() => setLinkedSearch(true)}>
+          <Search size={18} aria-hidden="true" /> Search linked chats
+        </button>
+      </nav>
+      <div className="telegram-sidebar-account">
+        <button type="button" onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Local library</button>
+        <button type="button" disabled={navigationDisabled} onClick={signOut}><X size={18} aria-hidden="true" /> Sign out</button>
+      </div>
+    </aside>
+    <div className="telegram-main">
     {canGoBack && <div className="saved-album-navigation">
       <button className="button saved-album-back" type="button" disabled={navigationDisabled} onClick={parent.open}
         aria-label={`Back to ${parent.key === 'home' ? 'all albums' : parent.name}`}>
@@ -1049,11 +1067,9 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
           disabled={Boolean(busy) || Boolean(queue)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
           <Plus size={18} aria-hidden="true" /> {newAlbumParent ? 'New child album' : 'New album'}
         </button>}
-        {showAlbums && <button className="button saved-linked-search" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}><Search size={17} aria-hidden="true" /> Search linked chats</button>}
         <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
         <details className="account-actions"><summary className="button">Account</summary>
-          <div><button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button>
-            <button className="button" onClick={signOut} disabled={Boolean(busy)}>Sign out</button></div>
+          <div><button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button></div>
         </details>
       </div>
     </div>
@@ -1189,5 +1205,6 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
       organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setLinkedSelection(undefined); setError('') }}
       onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }), selectedDefaultFolder)}
       onTags={(input) => organize([selected.id], (record) => ({ ...record, tags: parseTags(input) }), selectedDefaultFolder)} />}
+    </div>
   </main>
 }
