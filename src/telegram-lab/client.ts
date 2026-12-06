@@ -1,4 +1,4 @@
-import { InputMedia } from '@mtcute/web'
+import { InputMedia, TelegramClient } from '@mtcute/web'
 import { sha256 } from '../checksum'
 import { createConnection, TelegramError as LabError, type TelegramEnvironment } from '../telegram/connection'
 export { describeFailure, type TelegramEnvironment } from '../telegram/connection'
@@ -21,7 +21,7 @@ async function generateFile(size: SampleSize, prefix: string) {
 }
 
 export function createSession(environment: TelegramEnvironment, apiId: number, apiHash: string) {
-  const connection = createConnection(environment, apiId, apiHash)
+  const connection = createConnection(TelegramClient, environment, apiId, apiHash)
   const { client, requestCode, submitCode, submitPassword, close } = connection
   const testMode = environment === 'test'
 

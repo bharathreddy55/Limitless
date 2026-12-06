@@ -10,8 +10,10 @@
 .sign-in-workspace { width: min(100%, 79rem); }
 .sign-in-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); align-items: stretch; gap: clamp(1rem, 2.5vw, 2rem); margin-top: clamp(2rem, 6vh, 4.75rem); }
 .sign-in-art { position: relative; isolation: isolate; display: flex; align-items: end; min-height: 31rem; overflow: hidden; border-radius: 1.6rem; background: #151a32; color: #fff; }
-.sign-in-art img, .sign-in-art::after { position: absolute; inset: 0; width: 100%; height: 100%; }
-.sign-in-art img { z-index: -2; object-fit: cover; object-position: 48% center; }
+.sign-in-art::after { position: absolute; inset: 0; }
+@media (min-width: 791px) {
+  .sign-in-art { background: #151a32 url('/demo/lake-boats.jpg') 48% center / cover; }
+}
 .sign-in-art::after { content: ''; z-index: -1; background: linear-gradient(180deg, #11152b05 24%, #16183088 56%, #11172df5 96%); }
 .sign-in-art-caption { max-width: 100%; padding: clamp(1.4rem, 3.8vw, 3.6rem); }
 .sign-in-art-icon { display: grid; place-items: center; width: 2.85rem; height: 2.85rem; margin-bottom: 1rem; border: 1px solid #ffffff68; border-radius: .92rem; background: #26273b99; }
@@ -153,3 +155,22 @@
   .saved-local-link { padding-inline: .62rem; }
 }
 .saved-photo-heading { margin-bottom: .75rem; font-size: 1.2rem; }
+
+.account-actions { max-width: 100%; }
+.account-actions summary { cursor: pointer; list-style: none; }
+.account-actions summary::-webkit-details-marker { display: none; }
+.account-actions summary::after { content: ''; width: .44rem; height: .44rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.account-actions[open] summary::after { transform: rotate(225deg); }
+.account-actions[open] { flex-basis: 100%; }
+.account-actions[open] summary { width: fit-content; }
+.account-actions > div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+
+@media (max-width: 790px) {
+  .sign-in-art { display: none; }
+  .sign-in-panel { padding: clamp(1.1rem, 5vw, 2rem); }
+}
+@media (pointer: coarse) {
+  .button, .back-link, .icon-button, .saved-auth input:not([type="file"]), .saved-auth select,
+  .saved-management .saved-card > summary { min-height: var(--touch-size); }
+  .icon-button { min-width: var(--touch-size); }
+}

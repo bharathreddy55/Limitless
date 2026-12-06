@@ -2,8 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState, type DragEvent } from 'rea
 import { Album, ArrowLeft, ChevronDown, Files, HardDrive, Heart, Image, Images, Infinity, Plus, Search, Send, Settings as SettingsIcon, Upload, X } from 'lucide-react'
 import { FileDetails, FolderForm, Settings } from './components'
 import { AlbumGrid, FileList, MediaGallery } from './Gallery'
+import { WorkspaceBoundary } from './telegram/WorkspaceBoundary'
 import { formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
-import { addFiles, addFolder, loadLibrary, putFile, putTheme, removeFile } from './storage'
+import { addFiles, addFolder, loadLibrary, loadLocalFiles, putFile, putTheme, removeFile } from './storage'
 
 const SavedMessages = lazy(() => import('./telegram/SavedMessages'))
 
@@ -40,6 +41,7 @@ export function App() {
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [showTelegram, setShowTelegram] = useState(true)
+  const [localState, setLocalState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const fileInput = useRef<HTMLInputElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const dragDepth = useRef(0)
@@ -165,6 +167,19 @@ export function App() {
     return event.dataTransfer.types.includes('Files')
   }
 
+  async function openLocal() {
+    setShowTelegram(false)
+    if (localState === 'ready' || localState === 'loading') return
+    setLocalState('loading')
+    try {
+      const files = await loadLocalFiles()
+      setLibrary(current => current && { ...current, files })
+      setLocalState('ready')
+    } catch {
+      setLocalState('failed')
+    }
+  }
+
   if (!library) {
     return <main className="loading">
       <span className="brand-icon"><Infinity size={23} /></span>
@@ -209,16 +224,24 @@ export function App() {
   return (
     <>
     <div hidden={!showTelegram}>
+      <WorkspaceBoundary onBack={openLocal}>
       <Suspense fallback={<p className="loading" role="status">Opening Limitless…</p>}>
-        <SavedMessages folders={folders} onBack={() => setShowTelegram(false)} onFoldersChanged={(added) => {
+        <SavedMessages folders={folders} onBack={openLocal} onFoldersChanged={(added) => {
           setLibrary((current) => current && {
             ...current,
             folders: [...new Map([...current.folders, ...added].map((folder) => [folder.id, folder])).values()],
           })
         }} />
       </Suspense>
+      </WorkspaceBoundary>
     </div>
     <div hidden={showTelegram}>
+    {localState !== 'ready' ? <main className="loading">
+      {localState === 'failed' ? <><p role="alert">Couldn’t load the files on this device.</p>
+        <button className="button primary" onClick={openLocal}>Retry local library</button>
+        <button className="button" onClick={() => setShowTelegram(true)}>Telegram</button></>
+        : <p role="status">Opening your local library…</p>}
+    </main> : <>
     <div className="shell" onDragEnter={(event) => {
       if (hasFiles(event)) { event.preventDefault(); dragDepth.current++; setDragging(!pendingWrite.current && !dialog) }
     }} onDragOver={(event) => {
@@ -325,6 +348,7 @@ export function App() {
         onMove={(folderId) => updateFile({ ...activeFile, folderId })} onRemove={() => deleteFile(activeFile)}
         onFavorite={() => favorite(activeFile)} onPrevious={previous && (() => openFile(previous))} onNext={next && (() => openFile(next))} />}
     </div>
+    </>}
     </div>
     </>
   )

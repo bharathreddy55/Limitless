@@ -100,7 +100,8 @@ async function appTelegramConfig(): Promise<{ apiId: number; apiHash: string }> 
 
 export async function createSavedSession() {
   const { apiId, apiHash } = await appTelegramConfig()
-  const connection = createConnection('production', apiId, apiHash, {
+  const { TelegramClient } = await import('./client-constructor')
+  const connection = createConnection(TelegramClient, 'production', apiId, apiHash, {
     middlewares: [
       (ctx, next) => next({ ...ctx, params: {
         ...ctx.params,

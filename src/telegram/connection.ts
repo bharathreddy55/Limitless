@@ -1,4 +1,4 @@
-import { MemoryStorage, MtTimeoutError, MtUnsupportedError, TelegramClient, User, tl, type BaseTelegramClientOptions } from '@mtcute/web'
+import { MemoryStorage, MtTimeoutError, MtUnsupportedError, type TelegramClient, User, tl, type BaseTelegramClientOptions } from '@mtcute/web'
 
 export type TelegramEnvironment = 'test' | 'production'
 
@@ -49,13 +49,13 @@ export function describeFailure(error: unknown, fallback: string, environment: T
   return fallback
 }
 
-export function createConnection(environment: TelegramEnvironment, apiId: number, apiHash: string, network?: BaseTelegramClientOptions['network']) {
+export function createConnection(Client: typeof TelegramClient, environment: TelegramEnvironment, apiId: number, apiHash: string, network?: BaseTelegramClientOptions['network']) {
   if (!Number.isInteger(apiId) || apiId <= 0 || apiId > 2_147_483_647 || !/^[a-f\d]{32}$/i.test(apiHash)) {
     throw new TelegramError('Enter the numeric API ID and the 32-character API hash from Telegram.')
   }
 
   const testMode = environment === 'test'
-  const client = new TelegramClient({
+  const client = new Client({
     apiId,
     apiHash,
     testMode,

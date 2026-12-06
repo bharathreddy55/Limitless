@@ -51,10 +51,57 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       }
 
       const desktop = await open(1280)
+      const sizes = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]
+      const checkReflow = async (page, screen) => {
+        for (const width of sizes) {
+          await page.setViewportSize({ width, height: 640 })
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${screen} overflow at ${width}px`)
+        }
+      }
+      await checkReflow(desktop, 'Sign-in')
+      await desktop.setViewportSize({ width: 320, height: 640 })
+      const submit = desktop.getByRole('button', { name: 'Request sign-in code' })
+      assert.ok(await submit.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight))
+      assert.ok(await desktop.evaluate(() => performance.getEntriesByType('resource')
+        .every(entry => !entry.name.includes('client-constructor'))))
+      assert.ok(await desktop.evaluate(() => performance.getEntriesByType('resource')
+        .every(entry => !entry.name.includes('dolomites.jpg'))))
+      await submit.click()
+      assert.ok(await desktop.getByLabel('Phone number', { exact: true }).evaluate(input => input.validity.valueMissing))
       await desktop.getByLabel('Country code', { exact: true }).focus()
       await desktop.keyboard.press('Tab')
       assert.ok(await desktop.getByLabel('Phone number', { exact: true }).evaluate((input) => input === document.activeElement))
       await desktop.getByRole('button', { name: 'Local library' }).click()
+      const navigation = desktop.getByRole('navigation', { name: 'Library navigation' })
+      await desktop.getByRole('button', { name: 'Open Dolomites.jpg', exact: true }).waitFor()
+      const favorite = desktop.getByRole('button', { name: 'Favorite Dolomites.jpg', exact: true })
+      assert.equal(await favorite.getAttribute('aria-pressed'), 'true')
+      await favorite.click()
+      await desktop.waitForFunction(() => document.querySelector('[aria-label="Favorite Dolomites.jpg"]')?.getAttribute('aria-pressed') === 'false')
+      await desktop.reload()
+      await desktop.getByRole('button', { name: 'Local library' }).click()
+      await favorite.waitFor()
+      assert.equal(await favorite.getAttribute('aria-pressed'), 'false')
+      assert.ok(await desktop.evaluate(() => performance.getEntriesByType('resource').every(entry => !entry.name.includes('dolomites.jpg'))))
+      for (const name of ['Gallery', 'Files', 'Favorites', 'Albums']) {
+        await navigation.getByRole('button', { name, exact: true }).click()
+        await desktop.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
+        await checkReflow(desktop, name)
+      }
+      await desktop.getByRole('button', { name: 'New album', exact: true }).click()
+      const albumForm = desktop.getByRole('dialog', { name: 'New album' })
+      await albumForm.getByLabel('Album name').fill('   ')
+      assert.ok(await albumForm.getByRole('button', { name: 'Create album' }).isDisabled())
+      await checkReflow(desktop, 'Album dialog')
+      await desktop.keyboard.press('Escape')
+      await desktop.getByRole('button', { name: 'Settings' }).click()
+      await desktop.getByLabel('Dark', { exact: true }).check()
+      await desktop.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+      await desktop.keyboard.press('Escape')
+      await desktop.keyboard.press('Control+k')
+      await desktop.keyboard.insertText('NoSuchFile<&>')
+      await desktop.getByRole('heading', { name: 'No matching files' }).waitFor()
+      await desktop.getByRole('banner').getByRole('button', { name: 'Clear search' }).click()
       await desktop.getByRole('button', { name: 'Telegram', exact: true }).click()
       await desktop.getByRole('heading', { name: 'Sign in to Limitless' }).waitFor()
 
@@ -94,6 +141,13 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
 
       assert.equal(configRequests, 1)
       assert.deepEqual(errors, [])
+
+      const broken = await browser.newPage()
+      await broken.route('**/assets/SavedMessages-*.js', route => route.abort())
+      await broken.goto(origin)
+      await broken.getByRole('heading', { name: 'Couldn’t open Telegram' }).waitFor()
+      await broken.getByRole('button', { name: 'Local library' }).click()
+      await broken.getByRole('heading', { name: 'Gallery', exact: true }).waitFor()
     } finally {
       await browser.close()
     }

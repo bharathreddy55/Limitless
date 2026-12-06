@@ -94,6 +94,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   const picker = useRef<HTMLInputElement>(null)
   const photoPicker = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const answerField = useRef<HTMLInputElement>(null)
   const [connected, setConnected] = useState(false)
   const [device, setDevice] = useState<DeviceStatus>()
   const [country, setCountry] = useState<CountryCode>('IN')
@@ -133,6 +134,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
   const job = queue?.jobs[queue.index]
 
   useEffect(() => () => sendAbort.current?.abort(), [])
+
+  useEffect(() => { if (challenge) answerField.current?.focus() }, [challenge])
 
   useEffect(() => {
     if (connected) heading.current?.focus({ preventScroll: true })
@@ -760,7 +763,6 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
     {navigation}
     <div className="sign-in-layout">
       <div className="sign-in-art">
-        <img src={`${import.meta.env.BASE_URL}demo/lake-boats.jpg`} alt="" width="1000" height="563" fetchPriority="high" />
         <div className="sign-in-art-caption">
           <span className="sign-in-art-icon"><Bookmark size={23} aria-hidden="true" /></span>
           <p>Your Telegram<br className="sign-in-art-break" /> file library.</p>
@@ -778,8 +780,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
           <h2>{challenge.kind === 'code' ? 'Enter the Telegram code' : 'Two-step verification'}</h2>
           <p>{challenge.kind === 'code' ? `Telegram reported code delivery via ${deliveries[challenge.delivery]}.` : 'Enter your Telegram two-step verification password.'}</p>
           {challenge.kind === 'code'
-            ? <label>Sign-in code<input name="answer" inputMode="numeric" pattern="[0-9]+" autoComplete="one-time-code" required /></label>
-            : <label>Two-step verification password<input name="answer" type="password" autoComplete="off" required /></label>}
+            ? <label>Sign-in code<input ref={answerField} name="answer" inputMode="numeric" pattern="[0-9]+" autoComplete="one-time-code" required /></label>
+            : <label>Two-step verification password<input ref={answerField} name="answer" type="password" autoComplete="current-password" required /></label>}
           <div className="saved-actions"><button className="button primary" disabled={Boolean(busy)}>Verify and sign in</button>
             <button className="button" type="button" onClick={signOut} disabled={Boolean(busy)}>Start over</button></div>
         </form> : isNativeApp && (!device?.configured || device.savedSession) ? <section className="saved-auth">
@@ -848,8 +850,10 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged }: {
         </button>}
         {showAlbums && <button className="button saved-linked-search" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}><Search size={17} aria-hidden="true" /> Search linked chats</button>}
         <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
-        <button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button>
-        <button className="button" onClick={signOut} disabled={Boolean(busy)}>Sign out</button>
+        <details className="account-actions"><summary className="button">Account</summary>
+          <div><button className="button" onClick={() => load(true)} disabled={Boolean(busy)}>Reconnect</button>
+            <button className="button" onClick={signOut} disabled={Boolean(busy)}>Sign out</button></div>
+        </details>
       </div>
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}

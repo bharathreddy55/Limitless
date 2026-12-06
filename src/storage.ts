@@ -1,4 +1,4 @@
-import { sampleLibrary, type Folder, type Library, type LibraryFile, type Theme } from './library'
+import { sampleFiles, sampleFolders, type Folder, type Library, type LibraryFile, type Theme } from './library'
 
 const stores = ['files', 'folders', 'preferences'] as const
 type Store = typeof stores[number]
@@ -32,48 +32,55 @@ function committed(transaction: IDBTransaction) {
   })
 }
 
-async function readLibrary(db: IDBDatabase): Promise<Library | null> {
-  const transaction = db.transaction([...stores], 'readonly')
+export async function loadLibrary(): Promise<Library> {
+  const db = await openDatabase()
+  const transaction = db.transaction(['folders', 'preferences'], 'readwrite')
   const done = committed(transaction)
   const preferences = transaction.objectStore('preferences')
   const initialization = preferences.get('initialized')
-  const files = transaction.objectStore('files').getAll()
-  const folders = transaction.objectStore('folders').getAll()
+  const folderStore = transaction.objectStore('folders')
+  initialization.onsuccess = () => {
+    if (initialization.result) return
+    sampleFolders.forEach(folder => folderStore.add(folder))
+    preferences.put(true, 'initialized')
+    preferences.put(true, 'pendingSampleFiles')
+  }
+  const folders = folderStore.getAll()
   const theme = preferences.get('theme')
   await done
-  return initialization.result ? { files: files.result, folders: folders.result, theme: theme.result ?? 'system' } : null
+  return { files: [], folders: initialization.result ? folders.result : [...folders.result, ...sampleFolders], theme: theme.result ?? 'system' }
 }
 
 let initialization: Promise<void> | undefined
 
-function seedLibrary(db: IDBDatabase) {
+function seedFiles(db: IDBDatabase) {
   initialization ??= (async () => {
-    const library = await sampleLibrary()
-    const transaction = db.transaction([...stores], 'readwrite')
+    const samples = await sampleFiles()
+    const transaction = db.transaction(['files', 'preferences'], 'readwrite')
     const done = committed(transaction)
     const preferences = transaction.objectStore('preferences')
-    const initialized = preferences.get('initialized')
-    initialized.onsuccess = () => {
-      if (initialized.result) return
+    const pending = preferences.get('pendingSampleFiles')
+    pending.onsuccess = () => {
+      if (!pending.result) return
       const files = transaction.objectStore('files')
-      const folders = transaction.objectStore('folders')
-      library.files.forEach((file) => files.add(file))
-      library.folders.forEach((folder) => folders.add(folder))
-      preferences.put(true, 'initialized')
+      samples.forEach((file) => files.add(file))
+      preferences.delete('pendingSampleFiles')
     }
     await done
   })().finally(() => { initialization = undefined })
   return initialization
 }
 
-export async function loadLibrary(): Promise<Library> {
+export async function loadLocalFiles(): Promise<LibraryFile[]> {
   const db = await openDatabase()
-  const existing = await readLibrary(db)
-  if (existing) return existing
-  await seedLibrary(db)
-  const library = await readLibrary(db)
-  if (!library) throw new Error('The library did not load.')
-  return library
+  const prefs = db.transaction('preferences')
+  const pending = prefs.objectStore('preferences').get('pendingSampleFiles')
+  await committed(prefs)
+  if (pending.result) await seedFiles(db)
+  const tx = db.transaction('files')
+  const files = tx.objectStore('files').getAll()
+  await committed(tx)
+  return files.result
 }
 
 async function write(store: Store, operation: (store: IDBObjectStore) => void) {

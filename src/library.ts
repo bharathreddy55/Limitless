@@ -115,13 +115,14 @@ const demoPhotos = [
   ['desert-ridges.jpg', 'Desert ridges.jpg', 'sample-desert'],
 ] as const
 
-export async function sampleLibrary(): Promise<Library> {
-  const folders: Folder[] = [
+export const sampleFolders: Folder[] = [
     { id: 'sample-mountains', name: 'Into the mountains', color: 'mint' },
     { id: 'sample-coast', name: 'By the coast', color: 'blue' },
     { id: 'sample-desert', name: 'Desert light', color: 'peach' },
     { id: 'sample-docs', name: 'Documents', color: 'blue' },
-  ]
+]
+
+export async function sampleFiles(): Promise<LibraryFile[]> {
   const now = Date.now()
   const yesterday = new Date(now)
   yesterday.setDate(yesterday.getDate() - 1)
@@ -133,10 +134,9 @@ export async function sampleLibrary(): Promise<Library> {
     if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error('Sample photo unavailable.')
     return makeFile(`demo-${asset}`, name, folder, await response.blob(), index < 4 ? 0 : 1, index === 0 || index === 4)
   }))
-  const files = [
+  return [
     ...photos.flatMap((photo) => photo.status === 'fulfilled' ? [photo.value] : []),
     makeFile('sample-checklist', 'Launch checklist.pdf', 'sample-docs', samplePdf(), 0),
     makeFile('sample-notes', 'Trip notes.txt', null, new Blob(['Trip notes\n\nSave the places you want to visit again.'], { type: 'text/plain' }), 1),
   ]
-  return { files, folders, theme: 'system' }
 }

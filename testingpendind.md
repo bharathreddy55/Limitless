@@ -5,7 +5,7 @@ Use Telegram accounts you control or that invited testers have authorized. Work 
 ## Test builds
 
 - **Web** · Open the [protected beta Preview](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) and record its deployment or commit.
-- **Android** · Install the private Android beta. Use version code 1 for the upgrade baseline and version code 3 for the candidate. [Install and migration steps](README.md#build-and-install-the-private-android-beta)
+- **Android** · Use private Beta 10 for the December UI checks. Keep the older builds for historical migration scenarios. [Install and migration steps](README.md#build-and-install-the-private-android-beta)
 - **iOS** · Build and install Limitless from Xcode with your signing team and an iPhone running iOS 17.5 or later. [Build and install steps](README.md#run-the-ios-app)
 - **Transfer fixtures** · Reuse the generated A, B, and C files and the local mismatch copy. The [test record](TELEGRAM_TEST.md#sprint-6-live-verification) contains all four expected hashes and byte counts.
 
@@ -64,3 +64,15 @@ Desktop web already passed the upload of A, B, and C to GROUP 1, and both batch 
 - [ ] Review open issues, the [storage and recovery limits](PROJECT_PLAN.md#storage-and-free-tier-limits), and distribution approval before sharing builds with more testers. Store-specific checks apply if that channel is approved.
 
 For each result, record `date | sprint/check | platform and build | pass/fail | evidence or issue`.
+
+## December UI release checks · pending
+
+Record the device, Android and WebView versions, viewport or font scale, build, steps and observed result. Preserve existing pass records for older builds.
+
+- [ ] Upgrade to Beta 10 with an existing library. Check saved sign-in, previous album links, tags, favorites and local imports. Open a nested album, add a photo, then verify its downloaded bytes.
+- [ ] Enable TalkBack. Follow country, phone, code and password fields. Confirm an album announces its name and contents. Expand Account, reconnect, sign out and verify focus returns to the sign-in form.
+- [ ] Exercise system Back with a dialog, keyboard, nested album and active transfer. Rotate, switch apps, then return. Check system bars, reading order, text entry and transfer status.
+- [ ] Check a small and a large Android display, increased font/display size, light/dark mode and older supported WebView versions. Verify touch targets and absence of clipping.
+- [ ] Measure cold/warm startup, frame jank, memory, CPU, network and battery during a representative photo transfer. Record device and measurement conditions.
+- [ ] On the protected Preview, test a real Telegram code, a reconnect and both download formats. Check Safari and Firefox, desktop screen-reader navigation and 200% text scaling.
+- [ ] Measure web field LCP, INP and CLS with representative libraries and networks. Record a large local library open and a sustained transfer. iOS app testing remains deferred.

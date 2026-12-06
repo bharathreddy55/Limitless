@@ -13,7 +13,8 @@
   --primary: light-dark(#553dc9, #c2b4ff);
   --on-primary: light-dark(#fff, #211644);
   --focus: light-dark(#5b44c8, #ccbcff);
-  --field-line: light-dark(#a7afc5, #666d87);
+  --field-line: light-dark(#798298, #8590aa);
+  --touch-size: 3rem;
   --shadow-soft: 0 14px 45px light-dark(#1b21400e, #080a1340);
   --rose: light-dark(#962c62, #f9adcf);
   --danger: light-dark(#ae2740, #ffb4be);
@@ -36,7 +37,7 @@ button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: wait; opacity: .65; }
 button, a, input, select { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+:is(button, a, input, select, summary):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }

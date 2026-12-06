@@ -14,7 +14,8 @@ export function TelegramAlbums({ album, folders, albumIds, groups, showingPhotos
 }) {
   const foldersById = new Map(folders.map((folder) => [folder.id, folder]))
   const visibleFolders = new Set<string>()
-  const parents = new Set<string>()
+  const childCounts = new Map<string, number>()
+  const photoAlbums = new Set(groups.filter((group) => group.purpose === 'album-photos' && group.state === 'archived').map((group) => group.albumId))
   const subgroupCounts = new Map<string, number>()
   for (const group of groups) {
     if (group.purpose !== 'album-photos') subgroupCounts.set(group.albumId, (subgroupCounts.get(group.albumId) ?? 0) + 1)
@@ -23,7 +24,7 @@ export function TelegramAlbums({ album, folders, albumIds, groups, showingPhotos
     let folder = foldersById.get(id)
     while (folder && !visibleFolders.has(folder.id)) {
       visibleFolders.add(folder.id)
-      if (folder.parentId) parents.add(folder.parentId)
+      if (folder.parentId) childCounts.set(folder.parentId, (childCounts.get(folder.parentId) ?? 0) + 1)
       folder = foldersById.get(folder.parentId ?? '')
     }
   }
@@ -40,12 +41,18 @@ export function TelegramAlbums({ album, folders, albumIds, groups, showingPhotos
       <div className="telegram-album-grid">
         {children.map((folder) => {
           const count = subgroupCounts.get(folder.id) ?? 0
+          const childCount = childCounts.get(folder.id) ?? 0
+          const contents = [
+            childCount && `${childCount} child ${childCount === 1 ? 'album' : 'albums'}`,
+            count && `${count} ${count === 1 ? 'subgroup' : 'subgroups'}`,
+            photoAlbums.has(folder.id) && 'Photo library',
+          ].filter(Boolean).join(' · ') || 'Album'
           return <button className="telegram-album-card" key={folder.id} type="button" aria-label={folder.name}
+            aria-describedby={`album-description-${folder.id}`}
             disabled={busy} onClick={() => onAlbum(folder.id)}>
             <span className={`telegram-album-cover ${folder.color}`}><FolderOpen size={28} aria-hidden="true" /></span>
             <span className="telegram-album-label">
-              <span><strong>{folder.name}</strong><small>{count === 0 && parents.has(folder.id)
-                ? 'Child albums' : `${count} ${count === 1 ? 'subgroup' : 'subgroups'}`}</small></span>
+              <span><strong>{folder.name}</strong><small id={`album-description-${folder.id}`}>{contents}</small></span>
               <ChevronRight size={19} aria-hidden="true" />
             </span>
           </button>
