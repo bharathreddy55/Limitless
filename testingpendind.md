@@ -2,7 +2,7 @@
 
 - [ ] On the protected Preview, open **2026 → November → Kotitheerdham Temple** and verify its files. Add a photo to a newly created nested album and check in Telegram that the chat title starts with the leaf name, follows with its parents, and ends in `::tgstorage`.
 
-- [ ] In your signed-in web Preview, compare **From Archived Chats** against your Telegram archive. Open an older group and a nested subgroup, verify an original file, then refresh after changing the archive in Telegram. Confirm a linked chat appears only once.
+- [ ] In your signed-in web Preview, compare the album grid against your Telegram archive. Open an older group and a nested subgroup, verify an original file, then refresh after changing the archive in Telegram. Confirm a linked chat appears only once.
 
 - [ ] On the protected web Preview, sign in on the stable branch address. Open that same address in a second Chrome tab and a new regular window. Confirm your albums open without another code. Close the original tab, refresh one remaining tab while another stays open, then sign out and confirm all tabs return to the phone form. Check that an Incognito window starts signed out.
 

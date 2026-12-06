@@ -15,8 +15,7 @@ import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
-import { ArchiveFiles } from './ArchiveAlbums'
-import { chatDisplayTitle } from './album-title'
+import { chatDisplayTitle, telegramAlbumPath } from './album-title'
 import type { ArchivedChat } from './saved-client'
 import { albumPhotoChat, checkChatTitle, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
@@ -136,6 +135,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   const [archiveStatus, setArchiveStatus] = useState('')
   const [archiveRevision, setArchiveRevision] = useState(0)
   const [archiveChat, setArchiveChat] = useState<ArchivedChat>()
+  const [archivePath, setArchivePath] = useState<string[]>([])
+  const insideArchive = Boolean(archiveChat || archivePath.length)
   const [batch, setBatch] = useState<Set<string>>()
   const [backup, setBackup] = useState<TelegramIndexData>()
   const [encryptedUpload, setEncryptedUpload] = useState<EncryptedUpload>()
@@ -148,11 +149,11 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   const source = groups.find((group) => group.id === sourceId && group.state === 'archived')
   const album = folders.find((folder) => folder.id === albumId)
   const albumPhotos = source?.purpose === 'album-photos'
-  const sourceName = albumPhotos || queue?.photoAlbumId ? album?.name ?? 'Album photos' : source?.name ?? 'Saved Messages'
+  const sourceName = archiveChat ? telegramAlbumPath(archiveChat.title).at(-1)! : albumPhotos || queue?.photoAlbumId ? album?.name ?? 'Album photos' : source?.name ?? 'Saved Messages'
   const sourcePeer = source?.state === 'archived' ? source.peer : null
   const sourceDescription = source?.state === 'archived' ? chatDisplayTitle(source.title) : 'your Telegram account'
   const defaultFolderId = source?.albumId ?? null
-  const browsingAlbums = sourceId === undefined
+  const browsingAlbums = sourceId === undefined && !archiveChat
   const showAlbums = browsingAlbums || albumPhotos
   const parentAlbum = folders.find((folder) => folder.id === album?.parentId)
   const sourceAlbum = folders.find((folder) => folder.id === source?.albumId)
@@ -221,7 +222,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
 
   useEffect(() => {
     if (connected) heading.current?.focus({ preventScroll: true })
-  }, [connected, sourceId, albumId])
+  }, [connected, sourceId, albumId, archivePath, archiveChat])
 
   useEffect(() => {
     if (!isNativeApp) return
@@ -254,7 +255,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     }
   }
 
-  async function refresh(client: SavedSession, nextSource = sourcePeer) {
+  async function refresh(client: SavedSession, nextSource: Parameters<SavedSession['page']>[1] = archiveChat ?? sourcePeer) {
     const [page, local] = await Promise.all([client.page(undefined, nextSource), readTelegramMetadata(client.accountId)])
     setFiles(mergeFiles([], page.files))
     setOffset(page.next)
@@ -387,6 +388,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
 
   function resetWorkspace() {
     setArchiveChat(undefined)
+    setArchivePath([])
     setArchivedChats([])
     setArchiveStatus('')
     if (session.current?.authorized) {
@@ -463,8 +465,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
       if (browsingAlbums) {
         if (!reconnect) await client.verifySession()
         const index = await refreshOrganization(client.accountId)
-        const photos = albumPhotoChat(index.subgroups, albumId)
-        if (photos?.state === 'archived') {
+        const photos = !insideArchive && albumPhotoChat(index.subgroups, albumId)
+        if (photos && photos.state === 'archived') {
           await refresh(client, photos.peer)
           setSourceId(photos.id)
         }
@@ -474,6 +476,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   }
 
   function navigateAlbum(id: string | null) {
+    setArchivePath([])
+    setArchiveChat(undefined)
     setAlbumId(id)
     setSourceId(undefined)
     setFiles([])
@@ -499,6 +503,16 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
         setSourceId(photos.id)
       })
     }
+  }
+
+  function openArchive(path: string[], chat?: ArchivedChat) {
+    if (pending.current || queue) return
+    if (!path.length && !chat) { openAlbums(albumId); return }
+    navigateAlbum(albumId)
+    setArchivePath(path)
+    setArchiveChat(chat)
+    const client = session.current
+    if (chat && client) void run('Loading album files…', 'Could not load this album. Choose Refresh to retry.', () => refresh(client, chat))
   }
 
   function createAlbum(name: string) {
@@ -578,7 +592,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     const client = session.current
     if (!client || !offset) return
     void run('Loading older messages…', 'Could not load older messages.', async () => {
-      const page = await client.page(offset, sourcePeer)
+      const page = await client.page(offset, archiveChat ?? sourcePeer)
       setFiles((current) => mergeFiles(current, page.files))
       setOffset(page.next?.id === offset.id && page.next?.date === offset.date ? undefined : page.next)
       if (!page.files.length) setNotice(page.next ? 'No files on this page. You can load the next page.' : 'No more files.')
@@ -939,21 +953,21 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
 
   return <main className="saved-workspace">
     {navigation}
-    {(!showAlbums || album) && <button className="back-link saved-album-back" type="button" disabled={Boolean(busy) || Boolean(queue)}
-      onClick={() => openAlbums((showAlbums ? parentAlbum : sourceAlbum)?.id ?? null)}>
-      <ArrowLeft size={17} aria-hidden="true" /> Back to {(showAlbums ? parentAlbum : sourceAlbum)?.name ?? 'all albums'}
+    {(!showAlbums || album || insideArchive) && <button className="back-link saved-album-back" type="button" disabled={Boolean(busy) || Boolean(queue)}
+      onClick={() => insideArchive ? openArchive(archiveChat ? archivePath : archivePath.slice(0, -1)) : openAlbums((showAlbums ? parentAlbum : sourceAlbum)?.id ?? null)}>
+      <ArrowLeft size={17} aria-hidden="true" /> Back to {(insideArchive ? archivePath.at(archiveChat ? -1 : -2) ?? album?.name : (showAlbums ? parentAlbum : sourceAlbum)?.name) ?? 'all albums'}
     </button>}
     <div className="page-head saved-heading">
       <div className="saved-heading-title">
-        <span className="saved-heading-icon">{showAlbums ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
+        <span className="saved-heading-icon">{showAlbums || archiveChat ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
         <div>
           <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
-          <h1 ref={heading} tabIndex={-1}>{showAlbums ? album?.name ?? 'Telegram albums' : sourceName}</h1>
-          {!showAlbums && <p>{items.length} loaded from {sourceDescription}</p>}
+          <h1 ref={heading} tabIndex={-1}>{showAlbums ? archivePath.at(-1) ?? album?.name ?? 'Telegram albums' : sourceName}</h1>
+          {!showAlbums && <p>{items.length} loaded from {archiveChat ? chatDisplayTitle(archiveChat.title) : sourceDescription}</p>}
         </div>
       </div>
       <div className="saved-actions">
-        {showAlbums && album && <>
+        {showAlbums && !insideArchive && album && <>
           <button className="button primary saved-add-photos" type="button" disabled={Boolean(busy) || Boolean(queue)}
             onClick={() => photoPicker.current?.click()}><ImagePlus size={18} aria-hidden="true" /> Add photos</button>
           <input ref={photoPicker} type="file" accept="image/*" aria-label="Photos to add" multiple hidden onChange={(event) => {
@@ -961,7 +975,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
             event.currentTarget.value = ''
           }} />
         </>}
-        {showAlbums && <button className={album ? 'button' : 'button primary saved-new-album'}
+        {showAlbums && !insideArchive && <button className={album ? 'button' : 'button primary saved-new-album'}
           disabled={Boolean(busy) || Boolean(queue)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
           <Plus size={18} aria-hidden="true" /> {album ? 'New child album' : 'New album'}
         </button>}
@@ -976,9 +990,10 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
     {error && !selected && !creatingAlbum && <p className="error banner saved-feedback" role="alert">{error}</p>}
     {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} showingPhotos={albumPhotos || Boolean(queue)}
-      archived={archivedChats} archiveStatus={archiveStatus} onArchive={setArchiveChat}
+      archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
+      onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
       busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />}
-    {!showAlbums && archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
+    {!showAlbums && !archiveChat && archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
       <label htmlFor="telegram-chat">Telegram chat</label>
       <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
         <option value="">Saved Messages</option>
@@ -990,7 +1005,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
         })}
       </select>
     </div>}
-    {(!showAlbums || job) && <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
+    {!archiveChat && (!showAlbums || job) && <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
       <div className="saved-transfer-title">
         <span className="saved-transfer-icon"><FileUp size={21} aria-hidden="true" /></span>
         <div>
@@ -1064,14 +1079,14 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
       </select></label>}
       {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
     </div>}
-    <div className="saved-management">
+    {!insideArchive && <div className="saved-management">
       <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}
         groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
       <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
         onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
         onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
         onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
-    </div>
+    </div>}
     {!browsingAlbums && <>
     {albumPhotos && <h2 className="saved-photo-heading">Photos</h2>}
     {batch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
@@ -1091,13 +1106,10 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
       <h2>{term || tagFilter || filter !== 'all' ? 'No matching files' : albumPhotos ? 'No photos on this page' : 'No files on this page'}</h2>
       {term || tagFilter || filter !== 'all'
         ? <button className="button" onClick={() => { setSearch(''); setFilter('all'); setTagFilter('') }}>Clear filters</button>
-        : <p>{offset ? 'Older messages may contain more files.' : albumPhotos ? 'Choose Add photos to upload here.' : 'Choose files above to add the first attachment to this chat.'}</p>}
+        : <p>{offset ? 'Older messages may contain more files.' : archiveChat ? 'Refresh to check for files added in Telegram.' : albumPhotos ? 'Choose Add photos to upload here.' : 'Choose files above to add the first attachment to this chat.'}</p>}
     </div>}
     {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     </>}
-    {archiveChat && client && <ArchiveFiles key={archiveChat.chatId} chat={archiveChat} session={client}
-      onOpen={file => { setError(''); setLinkedSelection({ file, chat: { title: chatDisplayTitle(archiveChat.title), albumId: albumId } }) }}
-      onClose={() => setArchiveChat(undefined)} />}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {creatingAlbum && <FolderForm parentName={album?.name} busy={Boolean(busy)} error={error} onCreate={createAlbum}
