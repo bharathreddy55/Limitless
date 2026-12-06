@@ -13,6 +13,8 @@ const thumbnailLimit = 256 * 1024
 const downloadPartKiB = 256
 const downloadPartBytes = downloadPartKiB * 1024
 export type HistoryOffset = { id: number; date: number }
+export type ArchivedChat = { title: string; chatId: number; channelId?: number; archive: true }
+type FileSource = TelegramChatAddress | ArchivedChat | null
 export type UploadId = { low: number; high: number }
 type UploadProgress = (sent: number, total: number) => void
 export type StagedUpload = {
@@ -24,7 +26,7 @@ export type SavedFile = RemoteDisplayFile & {
   accountId: number
   messageId: number
   media: RawDocument | Photo
-  source: TelegramChatAddress | null
+  source: FileSource
 }
 type DownloadBuffer = { parts: Uint8Array<ArrayBuffer>[]; received: number }
 export type ResumableDownload = {
@@ -62,7 +64,7 @@ function isEncryptedIndexMessage(accountId: number, message: Message) {
     message.media instanceof RawDocument && message.media.fileName === encryptedIndexFilename
 }
 
-function savedFile(accountId: number, message: Message, source: TelegramChatAddress | null): SavedFile | undefined {
+function savedFile(accountId: number, message: Message, source: FileSource): SavedFile | undefined {
   const media = message.media
   if (message.chat.id !== (source?.chatId ?? accountId) || !(media instanceof Photo || media instanceof RawDocument)) return
   return {
@@ -116,15 +118,21 @@ export async function createSavedSession() {
   })
   const { client } = connection
   const groupPeers = new Map<number, tl.RawInputPeerChannel>()
+  const archivePeers = new Map<number, tl.TypeInputPeer>()
 
   function rememberGroup(chat: Chat, peer: tl.RawInputPeerChannel): TelegramChatAddress {
     groupPeers.set(chat.id, peer)
     return { chatId: chat.id, channelId: peer.channelId }
   }
 
-  async function inputPeer(source: TelegramChatAddress | null, signal?: AbortSignal): Promise<'self' | tl.RawInputPeerChannel> {
+  async function inputPeer(source: FileSource, signal?: AbortSignal): Promise<'self' | tl.TypeInputPeer> {
     signal?.throwIfAborted()
     if (!source) return 'self'
+    if ('archive' in source) {
+      const peer = archivePeers.get(source.chatId)
+      if (!peer) throw new TelegramError('This chat is no longer in the archive. Refresh your albums.')
+      return peer
+    }
     const cached = groupPeers.get(source.chatId)
     if (cached) return cached
     // Access hashes belong to the current Telegram sign-in. Resolve the saved ID again after a new sign-in.
@@ -199,6 +207,24 @@ export async function createSavedSession() {
     resume: connection.resume,
     exportSession: () => client.exportSession(),
 
+    async archivedChats(signal: AbortSignal) {
+      const chats = new Map<number, ArchivedChat>()
+      const peers = new Map<number, tl.TypeInputPeer>()
+      for await (const { peer: chat } of client.iterDialogs({ archived: 'only' })) {
+        signal.throwIfAborted()
+        if (chat.type !== 'chat') continue
+        if (chat.raw._ !== 'chat' && !((chat.raw._ === 'channel' || chat.raw._ === 'community') && !chat.isMin && chat.raw.accessHash)) continue
+        const peer = chat.inputPeer
+        if (peer._ !== 'inputPeerChannel' && peer._ !== 'inputPeerChat') continue
+        peers.set(chat.id, peer)
+        chats.set(chat.id, { archive: true, chatId: chat.id, title: chat.displayName, channelId: peer._ === 'inputPeerChannel' ? peer.channelId : undefined })
+      }
+      signal.throwIfAborted()
+      archivePeers.clear()
+      for (const [id, peer] of peers) archivePeers.set(id, peer)
+      return [...chats.values()]
+    },
+
     async createSubgroup(title: string, id: string) {
       const chat = await client.createSupergroup({ title, description: groupDescription(id) })
       const peer = privateGroupPeer(chat)
@@ -237,7 +263,7 @@ export async function createSavedSession() {
       return downloadWithin(media, 'application/octet-stream', encryptedIndexSizeLimit, AbortSignal.timeout(120000), 30000)
     },
 
-    async page(offset?: HistoryOffset, source: TelegramChatAddress | null = null, signal?: AbortSignal) {
+    async page(offset?: HistoryOffset, source: FileSource = null, signal?: AbortSignal) {
       const account = connection.accountId
       const peer = await inputPeer(source, signal)
       signal?.throwIfAborted()

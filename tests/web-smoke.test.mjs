@@ -155,6 +155,15 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
           async exportSession() { return 'fixture-session' }
           async importSession(value) { if (value !== 'fixture-session') throw Error('Wrong session') }
           async getMe() { return {id:17} }
+          async *iterDialogs({archived}) {
+            if (archived !== 'only') throw Error('Archive filter missing')
+            yield {peer:{type:'user',displayName:'Personal conversation'}}
+            for (const [id, title] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group']]) {
+              if (id === 34 && window.unarchivedTrip) continue
+              yield {peer:{type:'chat',id:-id,displayName:title,raw:{_:'chat'},inputPeer:{_:'inputPeerChat',chatId:id}}}
+            }
+          }
+          async getHistory(peer) { window.openedChat = peer.chatId; return [] }
           async notifyLoggedOut() {}
           async destroy() {}
         }`,
@@ -169,6 +178,18 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await first.getByRole('button', { name: 'Verify and sign in' }).click()
       const albums = page => page.getByRole('heading', { name: 'Telegram albums', exact: true })
       await albums(first).waitFor()
+      const archive = first.getByRole('region', { name: 'Archived Telegram albums' })
+      await archive.locator('summary').filter({ hasText: 'Trips' }).click()
+      await archive.locator('summary').filter({ hasText: 'Japan' }).click()
+      await archive.getByRole('button', { name: 'Tokyo' }).click()
+      await first.getByRole('dialog').getByText('No files in this chat.').waitFor()
+      assert.equal(await first.evaluate(() => window.openedChat), 34)
+      await first.keyboard.press('Escape')
+      assert.equal(await archive.getByRole('button', { name: /Old group/ }).count(), 2)
+      assert.equal(await archive.getByText('Personal conversation').count(), 0)
+      await first.evaluate(() => { window.unarchivedTrip = true })
+      await first.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await archive.locator('summary').filter({ hasText: 'Trips' }).waitFor({ state: 'detached' })
       const second = await shared.newPage()
       await second.goto(origin)
       await albums(second).waitFor()

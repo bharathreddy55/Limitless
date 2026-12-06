@@ -1,5 +1,7 @@
 # Limitless manual testing
 
+- [ ] In your signed-in web Preview, compare **From Archived Chats** against your Telegram archive. Open an older group and a nested subgroup, verify an original file, then refresh after changing the archive in Telegram. Confirm a linked chat appears only once.
+
 - [ ] On the protected web Preview, sign in on the stable branch address. Open that same address in a second Chrome tab and a new regular window. Confirm your albums open without another code. Close the original tab, refresh one remaining tab while another stays open, then sign out and confirm all tabs return to the phone form. Check that an Incognito window starts signed out.
 
 Use Telegram accounts you control or that invited testers have authorized. Work in a disposable subgroup and use generated files. Record the platform, app build or Preview commit, device and OS, browser or WebView version, and result. For transfers, log file sizes, expected and actual SHA-256, and retained progress where applicable. Keep phone numbers, verification codes, setup files, passphrases, and sessions out of screenshots and test records.

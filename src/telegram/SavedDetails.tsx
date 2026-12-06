@@ -191,7 +191,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
       {error && <p className="error" role="alert">{error}</p>}
       {organizeError && <p className="error" role="alert">{organizeError}</p>}
       <div className="dialog-actions">
-        {file.source && <a className="button" href={`https://t.me/c/${file.source.channelId}/${file.messageId}`}
+        {file.source?.channelId && <a className="button" href={`https://t.me/c/${file.source.channelId}/${file.messageId}`}
           target="_blank" rel="noreferrer">Open in Telegram</a>}
         {previewable && !preview && <button className="button" disabled={Boolean(active) || retainedBytes > 0 || (file.bytes ?? 0) > previewLimit} onClick={() => void getFile(true)}>Preview</button>}
         {isNativeApp && blob ? <DeviceFileActions content={blob} name={file.name} />

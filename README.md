@@ -6,6 +6,8 @@ The local file manager includes a date-grouped photo and video gallery, albums, 
 
 On Chrome, sign in once and open the same Limitless address in another tab or window in that profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open. Signing out in one tab signs out the others. Incognito windows and different Preview addresses have separate sign-ins.
 
+The album home also reads groups and channels from Telegram’s Archived Chats. A title such as `Trips / Japan · Tokyo` appears under Trips → Japan as Tokyo. Other archived groups keep their Telegram names. Already-linked chats remain in their existing Limitless albums. Open an archived chat to browse and download files, or choose **Refresh** to check for archive changes.
+
 Run the app from this directory with Node.js 24 and npm.
 
 ```sh

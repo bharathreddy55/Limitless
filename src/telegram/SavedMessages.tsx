@@ -15,6 +15,8 @@ import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
+import { ArchiveFiles } from './ArchiveAlbums'
+import type { ArchivedChat } from './saved-client'
 import { albumPhotoChat, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
 import { checkBackupPassphrase, encryptIndexBackup, openEncryptedIndex } from './encrypted-index'
@@ -128,7 +130,11 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   const [queue, setQueue] = useState<UploadQueue>()
   const [selection, setSelection] = useState<string>()
   const [linkedSearch, setLinkedSearch] = useState(false)
-  const [linkedSelection, setLinkedSelection] = useState<LinkedSearchMatch>()
+  const [linkedSelection, setLinkedSelection] = useState<{ file: SavedFile; chat: Pick<LinkedSearchMatch['chat'], 'title' | 'albumId'> }>()
+  const [archivedChats, setArchivedChats] = useState<ArchivedChat[]>([])
+  const [archiveStatus, setArchiveStatus] = useState('')
+  const [archiveRevision, setArchiveRevision] = useState(0)
+  const [archiveChat, setArchiveChat] = useState<ArchivedChat>()
   const [batch, setBatch] = useState<Set<string>>()
   const [backup, setBackup] = useState<TelegramIndexData>()
   const [encryptedUpload, setEncryptedUpload] = useState<EncryptedUpload>()
@@ -150,6 +156,21 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   const parentAlbum = folders.find((folder) => folder.id === album?.parentId)
   const sourceAlbum = folders.find((folder) => folder.id === source?.albumId)
   const job = queue?.jobs[queue.index]
+
+  useEffect(() => {
+    const client = session.current
+    if (!connected || !client) return
+    const request = new AbortController()
+    setArchiveStatus('Checking Telegram’s Archived Chats…')
+    void client.archivedChats(request.signal).then(chats => {
+      if (request.signal.aborted) return
+      setArchivedChats(chats)
+      setArchiveStatus('')
+    }).catch(reason => {
+      if (!request.signal.aborted) setArchiveStatus(rpcFailure(reason, 'Could not read Archived Chats. Choose Refresh to try again.'))
+    })
+    return () => request.abort()
+  }, [connected, archiveRevision])
 
   useEffect(() => {
     alive.current = true
@@ -364,6 +385,9 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   }
 
   function resetWorkspace() {
+    setArchiveChat(undefined)
+    setArchivedChats([])
+    setArchiveStatus('')
     if (session.current?.authorized) {
       onTabLogin?.(null)
       setSharedEnded(true)
@@ -434,6 +458,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     const name = showAlbums ? album?.name ?? 'Telegram albums' : sourceName
     void run(reconnect ? 'Reconnecting…' : `Refreshing ${name}…`, `Could not refresh ${name}.`, async () => {
       if (reconnect) await client.reconnect()
+      if (showAlbums) setArchiveRevision(value => value + 1)
       if (browsingAlbums) {
         if (!reconnect) await client.verifySession()
         const index = await refreshOrganization(client.accountId)
@@ -949,6 +974,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
     {error && !selected && !creatingAlbum && <p className="error banner saved-feedback" role="alert">{error}</p>}
     {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} showingPhotos={albumPhotos || Boolean(queue)}
+      archived={archivedChats} archiveStatus={archiveStatus} onArchive={setArchiveChat}
       busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />}
     {!showAlbums && archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
       <label htmlFor="telegram-chat">Telegram chat</label>
@@ -1067,6 +1093,9 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     </div>}
     {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     </>}
+    {archiveChat && client && <ArchiveFiles key={archiveChat.chatId} chat={archiveChat} session={client}
+      onOpen={file => { setError(''); setLinkedSelection({ file, chat: { title: archiveChat.title, albumId: albumId } }) }}
+      onClose={() => setArchiveChat(undefined)} />}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {creatingAlbum && <FolderForm parentName={album?.name} busy={Boolean(busy)} error={error} onCreate={createAlbum}

@@ -1,8 +1,14 @@
 import { Bookmark, ChevronRight, FolderOpen, MessagesSquare } from 'lucide-react'
 import type { Folder } from '../library'
 import type { TelegramSubgroup } from '../storage'
+import { archiveTree } from './archive-tree'
+import { ArchiveAlbums } from './ArchiveAlbums'
+import type { ArchivedChat } from './saved-client'
 
-export function TelegramAlbums({ album, folders, albumIds, groups, showingPhotos, busy, onAlbum, onChat }: {
+export function TelegramAlbums({ album, folders, albumIds, groups, archived, archiveStatus, onArchive, showingPhotos, busy, onAlbum, onChat }: {
+  archived: ArchivedChat[]
+  archiveStatus: string
+  onArchive: (chat: ArchivedChat) => void
   album?: Folder
   folders: Folder[]
   albumIds: string[]
@@ -34,6 +40,18 @@ export function TelegramAlbums({ album, folders, albumIds, groups, showingPhotos
     .sort((left, right) => left.name.localeCompare(right.name))
   const subgroups = album ? groups.filter((group) => group.albumId === album.id && group.purpose !== 'album-photos')
     .sort((left, right) => left.name.localeCompare(right.name)) : []
+  const root = archiveTree(archived, new Set(groups.flatMap(group => 'peer' in group ? [group.peer.chatId] : [])))
+  const path: string[] = []
+  let ancestor = album
+  const visited = new Set<string>()
+  while (ancestor && !visited.has(ancestor.id)) {
+    visited.add(ancestor.id)
+    path.unshift(ancestor.name)
+    ancestor = foldersById.get(ancestor.parentId ?? '')
+  }
+  const branch = path.reduce<typeof root | undefined>((node, name) => node?.folders.get(name), root)
+  if (branch) for (const child of children) branch.folders.delete(child.name)
+  const hasArchive = branch && (branch.folders.size > 0 || branch.chats.length > 0)
 
   return <div className="telegram-albums">
     {children.length > 0 && <section aria-label={album ? 'Child albums' : 'Albums'}>
@@ -60,7 +78,10 @@ export function TelegramAlbums({ album, folders, albumIds, groups, showingPhotos
       </div>
     </section>}
 
-    {!showingPhotos && children.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
+    {hasArchive && <section aria-label="Archived Telegram albums"><h2>From Archived Chats</h2>
+      <ArchiveAlbums branch={branch} onOpen={onArchive} busy={busy} /></section>}
+    {archiveStatus && <p role="status">{archiveStatus}</p>}
+    {!archiveStatus && !hasArchive && !showingPhotos && children.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
       <span className="empty-icon"><FolderOpen size={23} aria-hidden="true" /></span>
       <h2>{album ? 'This album is empty' : 'No Telegram albums yet'}</h2>
       <p>{album ? 'Choose Add photos to put the first photos here.' : 'Choose New album to get started.'}</p>
