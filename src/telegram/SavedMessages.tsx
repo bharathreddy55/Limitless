@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
 import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
@@ -118,6 +118,8 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
     return () => preference.removeEventListener('change', update)
   }, [theme])
   const dark = theme === 'system' ? systemDark : theme === 'dark'
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const sidebarId = useId()
   const session = useRef<SavedSession | null>(null)
   const pending = useRef(false)
   const sendAbort = useRef<AbortController | null>(null)
@@ -1021,9 +1023,16 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   const canGoBack = !showAlbums || Boolean(album) || insideArchive
   const navigationDisabled = Boolean(busy || queue)
 
-  return <main className="saved-workspace telegram-library telegram-shell">
-    <aside className="telegram-sidebar">
+  return <main className={`saved-workspace telegram-library telegram-shell${sidebarOpen ? '' : ' telegram-shell-collapsed'}`}>
+    <header className="telegram-shell-header">
+      <button className="button telegram-sidebar-toggle" type="button" aria-expanded={sidebarOpen} aria-controls={sidebarId}
+        onClick={() => setSidebarOpen(open => !open)}>
+        {sidebarOpen ? <PanelLeftClose size={18} aria-hidden="true" /> : <PanelLeftOpen size={18} aria-hidden="true" />}
+        {sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+      </button>
       <div className="brand"><span className="brand-icon"><Infinity size={21} aria-hidden="true" /></span> Limitless</div>
+    </header>
+    <aside id={sidebarId} className="telegram-sidebar" hidden={!sidebarOpen}>
       <nav aria-label="Telegram library" className="telegram-sidebar-nav">
         <button type="button" aria-current={sourceId !== '' ? 'page' : undefined} disabled={navigationDisabled}
           onClick={() => openAlbums(null)}><FolderOpen size={18} aria-hidden="true" /> Albums</button>

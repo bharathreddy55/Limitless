@@ -212,15 +212,21 @@
 .telegram-library .telegram-album-label { padding: .75rem .32rem .42rem; }
 .telegram-library .saved-messages-card .saved-transfer-icon { color: var(--mint-ink); background: var(--mint); }
 .telegram-shell {
-  display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: clamp(1.5rem, 3vw, 3rem);
+  display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: .75rem clamp(1.5rem, 3vw, 3rem);
   width: min(100%, 100rem); padding-top: 1rem;
 }
+.telegram-shell-collapsed { grid-template-columns: minmax(0, 1fr); }
+.telegram-shell-header {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem;
+  padding-bottom: .75rem; border-bottom: 1px solid var(--line);
+}
+.telegram-shell-header .brand-icon { background: var(--mint); color: var(--mint-ink); }
 .telegram-main { min-width: 0; padding-top: 1rem; }
 .telegram-sidebar {
   display: flex; flex-direction: column; gap: 1.4rem; align-self: start; position: sticky; top: 1rem;
-  min-height: calc(100dvh - 2rem); padding: .2rem .8rem .65rem 0; border-inline-end: 1px solid var(--line);
+  min-height: calc(100dvh - 6rem); padding: .2rem .8rem .65rem 0; border-inline-end: 1px solid var(--line);
 }
-.telegram-sidebar .brand-icon { background: var(--mint); color: var(--mint-ink); }
+.telegram-sidebar[hidden] { display: none; }
 .telegram-sidebar-nav, .telegram-sidebar-account { display: grid; gap: .25rem; }
 .telegram-sidebar-account { margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line); }
 .telegram-sidebar button {
