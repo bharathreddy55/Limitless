@@ -1022,13 +1022,14 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   const parent = breadcrumbs[breadcrumbs.length - 1]
   const canGoBack = !showAlbums || Boolean(album) || insideArchive
   const navigationDisabled = Boolean(busy || queue)
+  const sidebarAction = sidebarOpen ? 'Hide sidebar' : 'Show sidebar'
 
   return <main className={`saved-workspace telegram-library telegram-shell${sidebarOpen ? '' : ' telegram-shell-collapsed'}`}>
     <header className="telegram-shell-header">
-      <button className="button telegram-sidebar-toggle" type="button" aria-expanded={sidebarOpen} aria-controls={sidebarId}
+      <button className="icon-button telegram-sidebar-toggle" type="button" aria-expanded={sidebarOpen} aria-controls={sidebarId}
+        aria-label={sidebarAction} title={sidebarAction}
         onClick={() => setSidebarOpen(open => !open)}>
         {sidebarOpen ? <PanelLeftClose size={18} aria-hidden="true" /> : <PanelLeftOpen size={18} aria-hidden="true" />}
-        {sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
       </button>
       <div className="brand"><span className="brand-icon"><Infinity size={21} aria-hidden="true" /></span> Limitless</div>
     </header>
@@ -1064,9 +1065,9 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
         </ol>
       </nav>
     </div>}
-    <div className="page-head saved-heading">
+    <div className={`page-head saved-heading${canGoBack ? '' : ' telegram-home-heading'}`}>
       <div className="saved-heading-title">
-        <span className="saved-heading-icon">{cover ? <img className="album-cover-image" src={cover} alt="" /> : showAlbums || archiveChat ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
+        {canGoBack && <span className="saved-heading-icon">{cover ? <img className="album-cover-image" src={cover} alt="" /> : showAlbums || archiveChat ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>}
         <div>
           <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
           <h1 ref={heading} tabIndex={-1}>{currentAlbum}</h1>

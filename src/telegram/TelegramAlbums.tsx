@@ -131,26 +131,30 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
   const origins = ['All', 'Created here', 'From Telegram']
 
   return <div className={nested ? 'telegram-albums' : 'telegram-albums telegram-albums-home'}>
-    {!nested && <div className="search telegram-album-search">
-      <Search size={18} aria-hidden="true" />
-      <input type="search" aria-label="Find albums" placeholder="Find albums" value={search}
-        onChange={event => setSearch(event.target.value)} />
-      {search && <button className="icon-button" type="button" aria-label="Clear album search" onClick={() => setSearch('')}>
-        <X size={16} aria-hidden="true" />
-      </button>}
+    {!nested && !finding && <div className="telegram-album-summary">
+      <button className="telegram-chat-card saved-messages-card" type="button" disabled={busy} onClick={() => onChat('')}>
+        <span className="saved-transfer-icon"><Bookmark size={19} aria-hidden="true" /></span>
+        <span><strong>Saved Messages</strong><small>Your personal Telegram chat</small></span>
+        <ChevronRight size={17} aria-hidden="true" />
+      </button>
+      {showArchiveNotice && fromTelegram > 0 && <div className="telegram-archive-notice">
+        <Send size={17} aria-hidden="true" />
+        <p>{fromTelegram} {fromTelegram === 1 ? 'album from' : 'albums from'} Archived Chats</p>
+        <button className="icon-button" type="button" aria-label="Dismiss archive notice" onClick={() => setShowArchiveNotice(false)}><X size={17} aria-hidden="true" /></button>
+      </div>}
     </div>}
-    {!nested && !finding && showArchiveNotice && fromTelegram > 0 && <div className="telegram-archive-notice">
-      <Send size={17} aria-hidden="true" />
-      <p><strong>{fromTelegram} {fromTelegram === 1 ? 'album includes' : 'albums include'} archived Telegram chats.</strong> Look for the Telegram icon in the grid.</p>
-      <button className="icon-button" type="button" aria-label="Dismiss archive notice" onClick={() => setShowArchiveNotice(false)}><X size={17} aria-hidden="true" /></button>
-    </div>}
-    {!nested && !finding && <button className="telegram-chat-card saved-messages-card" type="button" disabled={busy} onClick={() => onChat('')}>
-      <span className="saved-transfer-icon"><Bookmark size={21} aria-hidden="true" /></span>
-      <span><strong>Saved Messages</strong><small>Your personal Telegram chat</small></span>
-      <ChevronRight size={19} aria-hidden="true" />
-    </button>}
-    {!nested && <div className="telegram-album-origins" role="group" aria-label="Album origin">
-      {origins.map(option => <button key={option} type="button" aria-pressed={origin === option} onClick={() => setOrigin(option)}>{option}</button>)}
+    {!nested && <div className="telegram-album-toolbar">
+      <div className="search telegram-album-search">
+        <Search size={18} aria-hidden="true" />
+        <input type="search" aria-label="Find albums" placeholder="Find albums" value={search}
+          onChange={event => setSearch(event.target.value)} />
+        {search && <button className="icon-button" type="button" aria-label="Clear album search" onClick={() => setSearch('')}>
+          <X size={16} aria-hidden="true" />
+        </button>}
+      </div>
+      <div className="telegram-album-origins" role="group" aria-label="Album origin">
+        {origins.map(option => <button key={option} type="button" aria-pressed={origin === option} onClick={() => setOrigin(option)}>{option}</button>)}
+      </div>
     </div>}
     {filtered.length > 0 && <section aria-label={nested ? 'Child albums' : 'Albums'}>
       {nested && <h2>Child albums</h2>}

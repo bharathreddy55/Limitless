@@ -199,6 +199,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await sidebarNav.waitFor({ state: 'hidden' })
         const show = first.getByRole('button', { name: 'Show sidebar' })
         assert.equal(await show.getAttribute('aria-expanded'), 'false')
+        assert.ok((await show.boundingBox()).width <= 48)
         assert.ok(await first.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         await show.click()
         await sidebarNav.waitFor()
