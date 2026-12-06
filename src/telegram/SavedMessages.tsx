@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
 import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
-import { folderPaths, folderSegments, formatSize, isMedia, type Folder } from '../library'
+import { folderPaths, folderSegments, formatSize, isMedia, type Folder, type Theme } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramCovers, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, telegramMessageLocation,
   updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
@@ -98,13 +98,26 @@ function UploadFilename({ job, label, disabled, onChange }: {
   </div>
 }
 
-export default function SavedMessages({ folders, onBack, onFoldersChanged, sharedLogin, onTabLogin }: {
+export default function SavedMessages({ folders, theme, onTheme, themePending, onBack, onFoldersChanged, sharedLogin, onTabLogin }: {
   folders: Folder[]
+  theme: Theme
+  onTheme: (theme: Theme) => void
+  themePending: boolean
   onBack: () => void
   onFoldersChanged: (folders: Folder[]) => void
   sharedLogin?: TabLogin | null
   onTabLogin?: (login: TabLogin | null) => void
 }) {
+  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  useEffect(() => {
+    if (theme !== 'system') return
+    const preference = matchMedia('(prefers-color-scheme: dark)')
+    const update = () => setSystemDark(preference.matches)
+    preference.addEventListener('change', update)
+    update()
+    return () => preference.removeEventListener('change', update)
+  }, [theme])
+  const dark = theme === 'system' ? systemDark : theme === 'dark'
   const session = useRef<SavedSession | null>(null)
   const pending = useRef(false)
   const sendAbort = useRef<AbortController | null>(null)
@@ -895,9 +908,16 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   }
   const favorite = (file: SavedFile) => organize([file.id], (record) => ({ ...record, favorite: !record.favorite }))
 
+  const themeToggle = <button className="button telegram-theme-toggle" type="button" role="switch" aria-checked={dark}
+    disabled={themePending} onClick={() => onTheme(dark ? 'light' : 'dark')}>
+    <Moon size={17} aria-hidden="true" /> Dark mode <span className="telegram-theme-track" aria-hidden="true" />
+  </button>
   const navigation = <header className="saved-navigation">
     <div className="brand"><span className="brand-icon"><Infinity size={23} aria-hidden="true" /></span> Limitless</div>
-    <button className="button saved-local-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" /> Local library</button>
+    <div className="saved-actions">
+      {themeToggle}
+      <button className="button saved-local-link" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" /> Local library</button>
+    </div>
   </header>
 
   if (!connected) return <main className="saved-workspace sign-in-workspace">
@@ -1014,6 +1034,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
         </button>
       </nav>
       <div className="telegram-sidebar-account">
+        {themeToggle}
         <button type="button" onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Local library</button>
         <button type="button" disabled={navigationDisabled} onClick={signOut}><X size={18} aria-hidden="true" /> Sign out</button>
       </div>

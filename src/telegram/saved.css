@@ -230,6 +230,14 @@
 .telegram-sidebar button svg { flex: none; }
 .telegram-sidebar button:not(:disabled):hover { background: var(--tone); color: var(--text); }
 .telegram-sidebar button[aria-current="page"] { color: var(--mint-ink); background: var(--mint); font-weight: 680; }
+.telegram-theme-toggle { min-height: 2.75rem; }
+.telegram-theme-track {
+  display: inline-flex; align-items: center; width: 2rem; height: 1.2rem; flex: none; margin-inline-start: auto;
+  padding: .15rem; border: 1px solid var(--field-line); border-radius: 1rem; background: var(--tone);
+}
+.telegram-theme-track::after { content: ''; width: .78rem; height: .78rem; border-radius: 50%; background: var(--muted); }
+.telegram-theme-toggle[aria-checked="true"] .telegram-theme-track { justify-content: end; border-color: var(--primary); background: var(--primary); }
+.telegram-theme-toggle[aria-checked="true"] .telegram-theme-track::after { background: var(--on-primary); }
 .telegram-shell .saved-new-album { color: light-dark(#fff, #003733); background: light-dark(#0f6b63, #80d5cb); border-color: transparent; }
 .telegram-albums-home .telegram-album-search { width: min(100%, 36rem); }
 .telegram-archive-notice {

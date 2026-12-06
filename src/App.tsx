@@ -224,9 +224,11 @@ export function App() {
   return (
     <>
     <div hidden={!showTelegram}>
+      {showTelegram && error && <p className="error banner" role="alert">{error}</p>}
       <WorkspaceBoundary onBack={openLocal}>
       <Suspense fallback={<p className="loading" role="status">Opening Limitless…</p>}>
-        <SavedMessages folders={folders} onBack={openLocal} onFoldersChanged={(added) => {
+        <SavedMessages folders={folders} theme={theme} onTheme={changeTheme} themePending={busy || !library}
+          onBack={openLocal} onFoldersChanged={(added) => {
           setLibrary((current) => current && {
             ...current,
             folders: [...new Map([...current.folders, ...added].map((folder) => [folder.id, folder])).values()],
