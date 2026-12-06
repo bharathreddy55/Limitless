@@ -995,19 +995,27 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
       key: `archive:${index}`, name, open: () => openArchive(archivePath.slice(0, index + 1)),
     })),
   ]
+  const parent = breadcrumbs[breadcrumbs.length - 1]
+  const canGoBack = !showAlbums || Boolean(album) || insideArchive
+  const navigationDisabled = Boolean(busy || queue)
 
   return <main className="saved-workspace telegram-library">
     {navigation}
-    {(!showAlbums || album || insideArchive) && <nav className="saved-breadcrumbs" aria-label="Album path">
-      <ol>
-        {breadcrumbs.map((crumb, index) => <li key={crumb.key}>
-          {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
-          <button type="button" disabled={Boolean(busy || queue)} onClick={crumb.open}
-            aria-label={index === breadcrumbs.length - 1 ? `Back to ${index === 0 ? 'all albums' : crumb.name}` : undefined}>{crumb.name}</button>
-        </li>)}
-        <li aria-current="page"><ChevronRight size={14} aria-hidden="true" /><span>{currentAlbum}</span></li>
-      </ol>
-    </nav>}
+    {canGoBack && <div className="saved-album-navigation">
+      <button className="button saved-album-back" type="button" disabled={navigationDisabled} onClick={parent.open}
+        aria-label={`Back to ${parent.key === 'home' ? 'all albums' : parent.name}`}>
+        <ArrowLeft size={17} aria-hidden="true" /> Back
+      </button>
+      <nav className="saved-breadcrumbs" aria-label="Album path">
+        <ol>
+          {breadcrumbs.map((crumb, index) => <li key={crumb.key}>
+            {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
+            <button type="button" disabled={navigationDisabled} onClick={crumb.open}>{crumb.name}</button>
+          </li>)}
+          <li aria-current="page"><ChevronRight size={14} aria-hidden="true" /><span>{currentAlbum}</span></li>
+        </ol>
+      </nav>
+    </div>}
     <div className="page-head saved-heading">
       <div className="saved-heading-title">
         <span className="saved-heading-icon">{cover ? <img className="album-cover-image" src={cover} alt="" /> : showAlbums || archiveChat ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>

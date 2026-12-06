@@ -186,7 +186,11 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await checkReflow(first, 'Telegram albums')
       await first.setViewportSize({ width: 1280, height: 800 })
       const albumCard = name => first.locator('.telegram-album-grid').getByRole('button', { name, exact: true })
-      const goBack = parent => first.getByRole('button', { name: 'Back to ' + parent, exact: true }).click()
+      const goBack = async parent => {
+        const back = first.getByRole('button', { name: 'Back to ' + parent, exact: true })
+        assert.equal((await back.innerText()).trim(), 'Back')
+        await back.click()
+      }
       const coverImage = {
         name: 'cover.png', mimeType: 'image/png',
         buffer: Buffer.from((await first.evaluate(() => document.createElement('canvas').toDataURL())).split(',')[1], 'base64'),
