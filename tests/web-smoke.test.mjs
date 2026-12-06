@@ -187,11 +187,21 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await first.setViewportSize({ width: 1280, height: 800 })
       const albumCard = name => first.locator('.telegram-album-grid').getByRole('button', { name, exact: true })
       const goBack = parent => first.getByRole('button', { name: 'Back to ' + parent, exact: true }).click()
+      const coverImage = {
+        name: 'cover.png', mimeType: 'image/png',
+        buffer: Buffer.from((await first.evaluate(() => document.createElement('canvas').toDataURL())).split(',')[1], 'base64'),
+      }
+      const addCover = async () => {
+        await first.getByLabel('Album cover image').setInputFiles(coverImage)
+        await first.getByRole('button', { name: 'Change cover', exact: true }).waitFor()
+      }
       await first.getByRole('button', { name: 'New album', exact: true }).click()
       await first.getByLabel('Album name').fill('2026')
       await first.getByRole('button', { name: 'Create album' }).click()
+      await addCover()
       await goBack('all albums')
       assert.equal(await albumCard('2026').count(), 1)
+      assert.equal(await albumCard('2026').locator('img').count(), 1)
       for (const name of ['2026', 'November', 'Kotitheerdham Temple']) {
         await albumCard(name).click()
         await first.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
@@ -200,6 +210,10 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await checkReflow(first, 'Nested Telegram album')
       await first.setViewportSize({ width: 1280, height: 800 })
       assert.equal(await first.evaluate(() => window.openedChat), 37)
+      await addCover()
+      await goBack('November')
+      await albumCard('Kotitheerdham Temple').locator('img').waitFor()
+      await albumCard('Kotitheerdham Temple').click()
       const albumPath = first.getByRole('navigation', { name: 'Album path' })
       await albumPath.getByRole('button', { name: '2026', exact: true }).click()
       await first.getByRole('heading', { name: '2026', exact: true, level: 1 }).waitFor()
@@ -237,6 +251,16 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await second.goto(origin)
       await albums(second).waitFor()
       const secondCard = name => second.locator('.telegram-album-grid').getByRole('button', {name, exact:true})
+      await secondCard('2026').locator('img').waitFor()
+      await secondCard('2026').click()
+      await secondCard('November').click()
+      await secondCard('Kotitheerdham Temple').locator('img').waitFor()
+      await secondCard('Kotitheerdham Temple').click()
+      await second.getByRole('button', { name: 'Remove cover', exact: true }).click()
+      await second.getByRole('button', { name: 'Add cover', exact: true }).waitFor()
+      await second.getByRole('button', { name: 'Back to November', exact: true }).click()
+      assert.equal(await secondCard('Kotitheerdham Temple').locator('img').count(), 0)
+      await second.getByRole('button', { name: 'All albums', exact: true }).click()
       for (const name of ['Nandu', 'Prasanna', 'Family']) await secondCard(name).click()
       assert.equal(await secondCard('Reunion').count(), 1)
       assert.equal(await secondCard('Birthdays').count(), 1)

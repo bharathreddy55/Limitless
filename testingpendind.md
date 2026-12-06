@@ -1,5 +1,7 @@
 # Limitless manual testing
 
+- [ ] In a Telegram album on Android, choose **Add cover** and select a photo. Check the card and album header, reopen Limitless to confirm the cover persists, then replace it and remove it.
+
 - [ ] On desktop web and a physical Android phone running the updated build, open Telegram albums in light and dark themes. Check card labels and search, then open a deeply nested album and use the breadcrumb to jump to a parent. Verify that file actions are reachable at phone width.
 
 - [ ] On the protected Preview, refresh the album grid and locate **Nandu** and **Prasanna** at their expected paths. Compare each path with its original Telegram chat title. Create two sibling albums under an imported album and another child inside one sibling. Reload and check that the children and original files are still accessible.

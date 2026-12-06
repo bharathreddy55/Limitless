@@ -179,6 +179,24 @@ async function readPreferences<T>(prefix: string): Promise<T[]> {
 }
 
 export const readTelegramMetadata = (account: number) => readPreferences<TelegramMetadata>(metadataPrefix(account))
+
+export const albumPathCoverKey = (segments: string[]) => 'path:' + JSON.stringify(segments)
+export const albumChatCoverKey = (chatId: number) => 'chat:' + chatId
+const albumCoverPrefix = (account: number) => `telegram-cover:${account}:`
+type AlbumCover = { key: string; image: string }
+
+export async function readTelegramCovers(account: number) {
+  const covers = await readPreferences<AlbumCover>(albumCoverPrefix(account))
+  return new Map(covers.map(({ key, image }) => [key, image]))
+}
+
+export function saveTelegramCover(account: number, key: string, image?: string) {
+  return write('preferences', store => {
+    const id = albumCoverPrefix(account) + key
+    if (image) store.put({ key, image }, id)
+    else store.delete(id)
+  })
+}
 const subgroupKey = (account: number, group: Pick<TelegramSubgroup, 'albumId' | 'name' | 'purpose'>) =>
   subgroupPrefix(account) + JSON.stringify(group.purpose === 'album-photos'
     ? [group.albumId, null] : [group.albumId, group.name.toLowerCase()])

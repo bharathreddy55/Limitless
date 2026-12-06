@@ -5,7 +5,7 @@ import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { folderPaths, folderSegments, formatSize, isMedia, type Folder } from '../library'
-import { createTelegramAlbum, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
+import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramCovers, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, telegramMessageLocation,
   updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
@@ -15,7 +15,8 @@ import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
-import { chatDisplayTitle, telegramAlbumPath } from './album-title'
+import { albumLabel, chatDisplayTitle, telegramAlbumPath } from './album-title'
+import { makeAlbumCover } from './album-cover'
 import type { ArchivedChat } from './saved-client'
 import { albumPhotoChat, checkChatTitle, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
@@ -109,6 +110,8 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   const sendAbort = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const photoPicker = useRef<HTMLInputElement>(null)
+  const coverPicker = useRef<HTMLInputElement>(null)
+  const [covers, setCovers] = useState(new Map<string, string>())
   const heading = useRef<HTMLHeadingElement>(null)
   const answerField = useRef<HTMLInputElement>(null)
   const [connected, setConnected] = useState(false)
@@ -264,12 +267,13 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   }
 
   async function refreshOrganization(account: number) {
-    const index = await readTelegramIndex(account)
+    const [index, albumCovers] = await Promise.all([readTelegramIndex(account), readTelegramCovers(account)])
     if (!alive.current) return index
     onFoldersChanged(index.folders)
     setAlbumIds(index.albumIds)
     setMetadata(index.metadata)
     setGroups(index.subgroups)
+    setCovers(albumCovers)
     return index
   }
 
@@ -397,6 +401,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     }
     session.current = null
     setConnected(false)
+    setCovers(new Map())
     setChallenge(undefined)
     setFiles([])
     setMetadata([])
@@ -516,6 +521,22 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   }
 
   const newAlbumParent = archiveChat ? sourceName : archivePath.at(-1) ?? album?.name
+  function changeCover(coverKey: string, file?: File) {
+    const client = session.current
+    if (!client) return
+    void run(file ? 'Preparing album cover…' : 'Removing album cover…', 'Could not change the album cover. Try again.', async () => {
+      const image = file ? await makeAlbumCover(file) : undefined
+      await saveTelegramCover(client.accountId, coverKey, image)
+      if (session.current !== client) return
+      setCovers(current => {
+        const next = new Map(current)
+        if (image) next.set(coverKey, image)
+        else next.delete(coverKey)
+        return next
+      })
+      setNotice(image ? 'Album cover saved on this device.' : 'Album cover removed.')
+    })
+  }
 
   function createAlbum(name: string) {
     const client = session.current
@@ -962,6 +983,11 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     ancestor = folders.find(folder => folder.id === ancestor?.parentId)
   }
   const currentAlbum = showAlbums ? archivePath.at(-1) ?? album?.name ?? 'Telegram albums' : sourceName
+  const coverKey = archiveChat ? albumChatCoverKey(archiveChat.chatId)
+    : sourcePeer && !albumPhotos ? albumChatCoverKey(sourcePeer.chatId)
+    : newAlbumParent ? albumPathCoverKey([...ancestors.map(folder => albumLabel(folder.name)),
+      ...(archivePath.length ? archivePath : [albumLabel(newAlbumParent)])]) : undefined
+  const cover = coverKey ? covers.get(coverKey) : undefined
   const breadcrumbs = [
     { key: 'home', name: 'All albums', open: () => openAlbums(null) },
     ...ancestors.map(folder => ({ key: folder.id, name: folder.name, open: () => openAlbums(folder.id) })),
@@ -984,7 +1010,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     </nav>}
     <div className="page-head saved-heading">
       <div className="saved-heading-title">
-        <span className="saved-heading-icon">{showAlbums || archiveChat ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
+        <span className="saved-heading-icon">{cover ? <img className="album-cover-image" src={cover} alt="" /> : showAlbums || archiveChat ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
         <div>
           <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
           <h1 ref={heading} tabIndex={-1}>{currentAlbum}</h1>
@@ -992,6 +1018,17 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
         </div>
       </div>
       <div className="saved-actions">
+        {coverKey && <>
+          <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => coverPicker.current?.click()}>
+            <ImagePlus size={18} aria-hidden="true" /> {cover ? 'Change cover' : 'Add cover'}
+          </button>
+          <input ref={coverPicker} type="file" accept="image/*" aria-label="Album cover image" hidden onChange={event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) changeCover(coverKey, file)
+          }} />
+          {cover && <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => changeCover(coverKey)}>Remove cover</button>}
+        </>}
         {showAlbums && !insideArchive && album && <>
           <button className="button primary saved-add-photos" type="button" disabled={Boolean(busy) || Boolean(queue)}
             onClick={() => photoPicker.current?.click()}><ImagePlus size={18} aria-hidden="true" /> Add photos</button>
@@ -1014,7 +1051,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
     {error && !selected && !creatingAlbum && <p className="error banner saved-feedback" role="alert">{error}</p>}
-    {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} showingPhotos={albumPhotos || Boolean(queue)}
+    {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} showingPhotos={albumPhotos || Boolean(queue)}
       archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
       onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
       onFindArchive={(anchor, path, chat) => openArchive(path, chat, anchor)}
