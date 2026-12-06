@@ -252,6 +252,7 @@
 .telegram-shell .saved-new-album { color: light-dark(#fff, #003733); background: light-dark(#0f6b63, #80d5cb); border-color: transparent; }
 .telegram-album-summary, .telegram-album-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; }
 .telegram-album-toolbar { justify-content: space-between; }
+.telegram-photo-summary { margin-top: -.3rem; color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
 .telegram-albums-home .telegram-album-search { flex: 1 1 14rem; width: auto; max-width: 30rem; min-width: 0; }
 .telegram-album-summary .saved-messages-card { width: auto; min-height: 3.1rem; padding: .35rem .6rem; }
 .telegram-album-summary .saved-transfer-icon { width: 2.2rem; height: 2.2rem; }

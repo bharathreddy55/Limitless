@@ -17,6 +17,7 @@ import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
 import { albumLabel, chatDisplayTitle, telegramAlbumPath } from './album-title'
 import { makeAlbumCover } from './album-cover'
+import { formatAlbumPhotos, type PhotoCount } from './album-photo-counts'
 import type { ArchivedChat } from './saved-client'
 import { albumPhotoChat, checkChatTitle, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
@@ -150,6 +151,8 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   const [linkedSearch, setLinkedSearch] = useState(false)
   const [linkedSelection, setLinkedSelection] = useState<{ file: SavedFile; chat: Pick<LinkedSearchMatch['chat'], 'title' | 'albumId'> }>()
   const [archivedChats, setArchivedChats] = useState<ArchivedChat[]>([])
+  const [photoCounts, setPhotoCounts] = useState(new Map<number, PhotoCount | null>())
+  const [photoRevision, setPhotoRevision] = useState(0)
   const [archiveStatus, setArchiveStatus] = useState('')
   const [archiveRevision, setArchiveRevision] = useState(0)
   const [archiveChat, setArchiveChat] = useState<ArchivedChat>()
@@ -191,6 +194,30 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
     })
     return () => request.abort()
   }, [connected, archiveRevision])
+
+  useEffect(() => {
+    const client = session.current
+    if (!connected || !client) return
+    const request = new AbortController()
+    const sources = new Map<number, TelegramChatAddress | ArchivedChat>()
+    for (const chat of archivedChats) sources.set(chat.chatId, chat)
+    for (const group of groups) {
+      if (group.state === 'archived') sources.set(group.peer.chatId, group.peer)
+    }
+    setPhotoCounts(new Map())
+    const queue = sources.values()
+    const countAvailablePhotos = async () => {
+      for (const source of queue) {
+        if (request.signal.aborted) return
+        const count = await client.countPhotos(source, request.signal).catch(() => null)
+        if (request.signal.aborted) return
+        setPhotoCounts(current => new Map(current).set(source.chatId, count))
+      }
+    }
+    void countAvailablePhotos()
+    void countAvailablePhotos()
+    return () => request.abort()
+  }, [connected, archivedChats, groups, photoRevision])
 
   useEffect(() => {
     alive.current = true
@@ -409,6 +436,7 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
     setArchiveChat(undefined)
     setArchivePath([])
     setArchivedChats([])
+    setPhotoCounts(new Map())
     setArchiveStatus('')
     if (session.current?.authorized) {
       onTabLogin?.(null)
@@ -482,6 +510,7 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
     void run(reconnect ? 'Reconnecting…' : `Refreshing ${name}…`, `Could not refresh ${name}.`, async () => {
       if (reconnect) await client.reconnect()
       if (showAlbums) setArchiveRevision(value => value + 1)
+      else if (archiveChat || sourcePeer) setPhotoRevision(value => value + 1)
       if (browsingAlbums) {
         if (!reconnect) await client.verifySession()
         const index = await refreshOrganization(client.accountId)
@@ -793,6 +822,7 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
     sendAbort.current = controller
     const jobs = [...queue.jobs]
     void run(`Sending to ${sourceName}…`, 'Could not send the file. Retry the same transfer after checking your connection.', async () => {
+      let sentAlbumPhoto = false
       try {
         let target = queue.source
         if (queue.photoAlbumId && !target) {
@@ -826,6 +856,7 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
                 ? { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) } : current)
             })
             setFiles((current) => mergeFiles(current, [file]))
+            sentAlbumPhoto ||= Boolean(target && file.mime.startsWith('image/'))
             update('confirmed', 100)
             setSearch('')
             setFilter('all')
@@ -857,6 +888,7 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
         }
       } finally {
         sendAbort.current = null
+        if (sentAlbumPhoto) setPhotoRevision(value => value + 1)
       }
     })
   }
@@ -1023,6 +1055,8 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   const canGoBack = !showAlbums || Boolean(album) || insideArchive
   const navigationDisabled = Boolean(busy || queue)
   const sidebarAction = sidebarOpen ? 'Hide sidebar' : 'Show sidebar'
+  const currentChat = archiveChat ?? sourcePeer
+  const currentPhotoCount = currentChat && photoCounts.get(currentChat.chatId)
 
   return <main className={`saved-workspace telegram-library telegram-shell${sidebarOpen ? '' : ' telegram-shell-collapsed'}`}>
     <header className="telegram-shell-header">
@@ -1072,6 +1106,7 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
           <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
           <h1 ref={heading} tabIndex={-1}>{currentAlbum}</h1>
           {!showAlbums && <p>{items.length} loaded from {archiveChat ? chatDisplayTitle(archiveChat.title) : sourceDescription}</p>}
+          {!showAlbums && currentPhotoCount && <p>{formatAlbumPhotos(currentPhotoCount)}</p>}
         </div>
       </div>
       <div className="saved-actions">
@@ -1106,7 +1141,7 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
     {error && !selected && !creatingAlbum && <p className="error banner saved-feedback" role="alert">{error}</p>}
-    {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} showingPhotos={albumPhotos || Boolean(queue)}
+    {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} photoCounts={photoCounts} showingPhotos={albumPhotos || Boolean(queue)}
       archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
       onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
       onFindArchive={(anchor, path, chat) => openArchive(path, chat, anchor)}

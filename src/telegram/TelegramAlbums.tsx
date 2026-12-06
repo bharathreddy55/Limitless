@@ -1,12 +1,13 @@
 import { Bookmark, ChevronRight, FolderOpen, MessagesSquare, Search, Send, X } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { folderSegments, type Folder } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, type TelegramSubgroup } from '../storage'
 import { archiveTree, type ArchiveBranch } from './archive-tree'
 import { albumLabel } from './album-title'
+import { albumPhotoSources, formatAlbumPhotos, sumAlbumPhotos, type PhotoCount } from './album-photo-counts'
 import type { ArchivedChat } from './saved-client'
 
-export function TelegramAlbums({ album, folders, albumIds, groups, covers, archived, archiveStatus, archivePath, onFolder, onArchive, onFindArchive, showingPhotos, busy, onAlbum, onChat }: {
+export function TelegramAlbums({ album, folders, albumIds, groups, covers, photoCounts, archived, archiveStatus, archivePath, onFolder, onArchive, onFindArchive, showingPhotos, busy, onAlbum, onChat }: {
   archivePath: string[]
   onFolder: (name: string) => void
   archived: ArchivedChat[]
@@ -18,6 +19,7 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
   albumIds: string[]
   groups: TelegramSubgroup[]
   covers: ReadonlyMap<string, string>
+  photoCounts: ReadonlyMap<number, PhotoCount | null>
   showingPhotos: boolean
   busy: boolean
   onAlbum: (id: string) => void
@@ -54,7 +56,9 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
     .sort((left, right) => left.name.localeCompare(right.name))
   const subgroups = album && !archivePath.length ? groups.filter((group) => group.albumId === album.id && group.purpose !== 'album-photos')
     .sort((left, right) => left.name.localeCompare(right.name)) : []
-  const localPaths = folderSegments(folders.filter(folder => visibleFolders.has(folder.id)))
+  const paths = useMemo(() => folderSegments(folders), [folders])
+  const photoSources = useMemo(() => albumPhotoSources(archived, groups, paths), [archived, groups, paths])
+  const localPaths = new Map([...paths].filter(([id]) => visibleFolders.has(id)))
   const root = archiveTree(archived, new Set(groups.flatMap(group => 'peer' in group ? [group.peer.chatId] : [])), [...localPaths.values()].map(path => path.map(albumLabel)))
   const path: string[] = []
   let ancestor = album
@@ -92,6 +96,7 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
   for (const { name, chat } of branch?.chats ?? []) {
     cards.push({ key: 'chat:' + chat.chatId, createdHere: false, fromTelegram: true, coverKey: albumChatCoverKey(chat.chatId), name, color: 'mint', description: counts.get(name)! > 1 || localNames.has(name) ? 'Chat ' + chat.chatId : 'Photo library', open: () => onArchive(chat) })
   }
+  const albumCount = cards.length
   if (finding) {
     cards.length = 0
     const localByPath = new Map([...localPaths].map(([id, segments]) => [JSON.stringify(segments.map(albumLabel)), id]))
@@ -129,8 +134,16 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
   const fromTelegram = cards.filter(card => card.fromTelegram).length
   const filtered = nested || origin === 'All' ? cards : cards.filter(card => origin === 'Created here' ? card.createdHere : card.fromTelegram)
   const origins = ['All', 'Created here', 'From Telegram']
+  const visibleSources = photoSources.get(albumPathCoverKey(currentPath))
+  const libraryPhotos = !archiveStatus ? sumAlbumPhotos(visibleSources, photoCounts) : undefined
+  const unavailable = visibleSources && [...visibleSources].some(id => photoCounts.get(id) === null)
+  const photoSummary = libraryPhotos ? formatAlbumPhotos(libraryPhotos)
+    : unavailable ? 'Some photo counts unavailable' : archiveStatus ? undefined : 'Counting photos…'
 
   return <div className={nested ? 'telegram-albums' : 'telegram-albums telegram-albums-home'}>
+    <p className="telegram-photo-summary" data-testid="album-photo-summary">
+      {albumCount.toLocaleString()} {albumCount === 1 ? 'album' : 'albums'}{photoSummary && ` · ${photoSummary}`}
+    </p>
     {!nested && !finding && <div className="telegram-album-summary">
       <button className="telegram-chat-card saved-messages-card" type="button" disabled={busy} onClick={() => onChat('')}>
         <span className="saved-transfer-icon"><Bookmark size={19} aria-hidden="true" /></span>
@@ -161,12 +174,13 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
       <div className="telegram-album-grid">
         {filtered.map(card => {
           const cover = covers.get(card.coverKey)
+          const photos = !archiveStatus ? sumAlbumPhotos(photoSources.get(card.coverKey), photoCounts) : undefined
           return <button key={card.key} type="button" className="telegram-album-card" aria-label={card.name}
             aria-describedby={`album-description-${encodeURIComponent(card.key)}`} disabled={busy} onClick={() => { setSearch(''); card.open() }}>
             <span className={`telegram-album-cover ${card.color}`}>{cover
               ? <img className="album-cover-image" src={cover} alt="" loading="lazy" />
               : <FolderOpen size={28} aria-hidden="true" />}</span>
-            <span className="telegram-album-label"><span><strong>{card.name}</strong><small id={`album-description-${encodeURIComponent(card.key)}`}>{card.description}{card.fromTelegram && <Send className="telegram-card-origin" size={13} role="img" aria-label="From Telegram" />}</small></span>
+            <span className="telegram-album-label"><span><strong>{card.name}</strong><small id={`album-description-${encodeURIComponent(card.key)}`}>{card.description}{photos && ` · ${formatAlbumPhotos(photos)}`}{card.fromTelegram && <Send className="telegram-card-origin" size={13} role="img" aria-label="From Telegram" />}</small></span>
               <ChevronRight size={19} aria-hidden="true" /></span>
           </button>
         })}
@@ -184,13 +198,15 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, archi
       <h2 id="telegram-subgroups-heading">Subgroups</h2>
       <div className="telegram-subgroup-grid">
         {subgroups.map((group) => {
-          const cover = group.state === 'archived' ? covers.get(albumChatCoverKey(group.peer.chatId)) : undefined
+          const key = group.state === 'archived' ? albumChatCoverKey(group.peer.chatId) : undefined
+          const cover = key ? covers.get(key) : undefined
+          const photos = group.state === 'archived' ? photoCounts.get(group.peer.chatId) : undefined
           return <button className="telegram-chat-card" key={group.id} type="button"
             disabled={busy || group.state !== 'archived'} onClick={() => onChat(group.id)}>
             <span className="saved-transfer-icon">{cover
               ? <img className="album-cover-image" src={cover} alt="" loading="lazy" />
               : <MessagesSquare size={20} aria-hidden="true" />}</span>
-            <span><strong>{group.name}</strong><small>{group.state === 'archived' ? 'Private Telegram chat' : 'Setup pending'}</small></span>
+            <span><strong>{group.name}</strong><small>{group.state === 'archived' ? 'Private Telegram chat' : 'Setup pending'}{photos && ` · ${formatAlbumPhotos(photos)}`}</small></span>
             {group.state === 'archived' && <ChevronRight size={19} aria-hidden="true" />}
           </button>
         })}

@@ -5,6 +5,7 @@ import type { RemoteDisplayFile } from '../library'
 import type { TelegramChatAddress } from '../storage'
 import { encryptedIndexCaption, encryptedIndexFilename, encryptedIndexSizeLimit } from './encrypted-index'
 import { canResumeUpload, createUploadParts } from './resumable-upload'
+import type { PhotoCount } from './album-photo-counts'
 
 const PAGE_SIZE = 30
 export const downloadLimit = 100 * 1024 * 1024
@@ -262,6 +263,25 @@ export async function createSavedSession() {
       const { media } = stored
       if (media.fileSize !== undefined && media.fileSize > encryptedIndexSizeLimit) throw new TelegramError('The encrypted backup exceeds the size limit.')
       return downloadWithin(media, 'application/octet-stream', encryptedIndexSizeLimit, AbortSignal.timeout(120000), 30000)
+    },
+
+    async countPhotos(source: Exclude<FileSource, null>, signal: AbortSignal): Promise<PhotoCount> {
+      const peer = await inputPeer(source, signal)
+      if (peer === 'self') throw new TelegramError('An album chat is required.')
+      const photos = { _: 'inputMessagesFilterPhotos' } as const
+      const documents = { _: 'inputMessagesFilterDocument' } as const
+      const counters = await client.call({ _: 'messages.getSearchCounters', peer, filters: [photos, documents] }, { abortSignal: signal })
+      const photoCounter = counters.find(counter => counter.filter._ === photos._)
+      const documentCounter = counters.find(counter => counter.filter._ === documents._)
+      if (!photoCounter) throw new TelegramError('Telegram did not return a photo count.')
+      let count = photoCounter.count
+      if (!documentCounter || documentCounter.count || documentCounter.inexact) {
+        for await (const message of client.iterSearchMessages({ chatId: peer, filter: documents })) {
+          signal.throwIfAborted()
+          if (message.media instanceof RawDocument && message.media.mimeType?.startsWith('image/')) count++
+        }
+      }
+      return { count, approximate: Boolean(photoCounter.inexact) }
     },
 
     async page(offset?: HistoryOffset, source: FileSource = null, signal?: AbortSignal) {

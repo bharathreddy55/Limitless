@@ -149,7 +149,18 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await shared.route('**/assets/client-constructor-*.js', route => route.fulfill({
         contentType: 'text/javascript',
         body: `export class TelegramClient {
-          async call(request) { return request._ === 'help.getConfig' ? {testMode:false} : {} }
+          async call(request) {
+            if (request._ === 'help.getConfig') return {testMode:false}
+            if (request._ === 'messages.getSearchCounters') {
+              const id = request.peer.chatId ?? request.peer.channelId
+              return request.filters.map(filter => ({
+                filter,
+                count: filter._ === 'inputMessagesFilterPhotos' ? ({34:10,35:0,36:2,37:412,38:7}[id] ?? 0) : 0,
+                inexact: id === 38 && filter._ === 'inputMessagesFilterPhotos',
+              }))
+            }
+            return {}
+          }
           async sendCode() { window.codeRequests = (window.codeRequests || 0) + 1; return {type:'app', phoneCodeHash:'fixture'} }
           async signIn() { return {id:17} }
           async exportSession() { return 'fixture-session' }
@@ -226,6 +237,8 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await addCover()
       await goBack('all albums')
       assert.equal(await albumCard('2026').count(), 1)
+      await albumCard('2026').getByText('1 child album · 412 photos', { exact: true }).waitFor()
+      await first.waitForFunction(() => document.querySelector('[data-testid="album-photo-summary"]')?.textContent === '5 albums · About 431 photos')
       assert.equal(await albumCard('2026').locator('img').count(), 1)
       const origins = first.getByRole('group', { name: 'Album origin' })
       await origins.getByRole('button', { name: 'Created here', exact: true }).click()
@@ -236,6 +249,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       assert.equal(await albumCard('2026').count(), 1)
       await origins.getByRole('button', { name: 'All', exact: true }).click()
       for (const name of ['2026', 'November', 'Kotitheerdham Temple']) {
+        await albumCard(name).getByText(/412 photos/).waitFor()
         await albumCard(name).click()
         await first.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
       }
