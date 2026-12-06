@@ -197,7 +197,8 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await first.getByRole('heading', {name:'No files on this page'}).waitFor()
       assert.equal(await first.evaluate(() => window.openedChat), 37)
       for (const parent of ['November', '2026', 'all albums']) await goBack(parent)
-      await albumCard('Nandu').click()
+      await first.getByRole('searchbox', { name: 'Find albums' }).fill('prasanna')
+      assert.equal(await albumCard('Prasanna').getByText('Nandu').count(), 1)
       await albumCard('Prasanna').click()
       const createChild = async name => {
         await first.getByRole('button', { name: 'New child album', exact: true }).click()

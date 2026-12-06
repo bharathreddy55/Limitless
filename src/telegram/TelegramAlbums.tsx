@@ -1,16 +1,18 @@
 import { Bookmark, ChevronRight, FolderOpen, MessagesSquare } from 'lucide-react'
+import { useState } from 'react'
 import { folderSegments, type Folder } from '../library'
 import type { TelegramSubgroup } from '../storage'
-import { archiveTree } from './archive-tree'
+import { archiveTree, type ArchiveBranch } from './archive-tree'
 import { albumLabel } from './album-title'
 import type { ArchivedChat } from './saved-client'
 
-export function TelegramAlbums({ album, folders, albumIds, groups, archived, archiveStatus, archivePath, onFolder, onArchive, showingPhotos, busy, onAlbum, onChat }: {
+export function TelegramAlbums({ album, folders, albumIds, groups, archived, archiveStatus, archivePath, onFolder, onArchive, onFindArchive, showingPhotos, busy, onAlbum, onChat }: {
   archivePath: string[]
   onFolder: (name: string) => void
   archived: ArchivedChat[]
   archiveStatus: string
   onArchive: (chat: ArchivedChat) => void
+  onFindArchive: (albumId: string | null, path: string[], chat?: ArchivedChat) => void
   album?: Folder
   folders: Folder[]
   albumIds: string[]
@@ -20,6 +22,7 @@ export function TelegramAlbums({ album, folders, albumIds, groups, archived, arc
   onAlbum: (id: string) => void
   onChat: (id: string) => void
 }) {
+  const [search, setSearch] = useState('')
   const foldersById = new Map(folders.map((folder) => [folder.id, folder]))
   const visibleFolders = new Set<string>()
   const childCounts = new Map<string, number>()
@@ -60,6 +63,8 @@ export function TelegramAlbums({ album, folders, albumIds, groups, archived, arc
   }
   const branch = [...path, ...archivePath].reduce<typeof root | undefined>((node, name) => node?.folders.get(name), root)
   const nested = Boolean(album || archivePath.length)
+  const query = search.trim().toLocaleLowerCase()
+  const finding = !nested && Boolean(query)
   const cards = children.map(folder => {
     const count = subgroupCounts.get(folder.id) ?? 0
     const knownChildren = childNames.get(folder.id)
@@ -83,14 +88,48 @@ export function TelegramAlbums({ album, folders, albumIds, groups, archived, arc
   for (const { name, chat } of branch?.chats ?? []) {
     cards.push({ key: 'chat:' + chat.chatId, name, color: 'mint', description: counts.get(name)! > 1 || localNames.has(name) ? 'Chat ' + chat.chatId : 'Photo library', open: () => onArchive(chat) })
   }
+  if (finding) {
+    cards.length = 0
+    const localByPath = new Map([...localPaths].map(([id, segments]) => [JSON.stringify(segments.map(albumLabel)), id]))
+    const pending: { node: ArchiveBranch; path: string[]; anchor: string | null; relative: string[] }[] =
+      [{ node: root, path: [], anchor: null, relative: [] }]
+    while (pending.length) {
+      const { node, path, anchor, relative } = pending.pop()!
+      for (const [name, child] of node.folders) {
+        const fullPath = [...path, name]
+        const local = localByPath.get(JSON.stringify(fullPath))
+        const childPath = [...relative, name]
+        pending.push({ node: child, path: fullPath, anchor: local ?? anchor, relative: local ? [] : childPath })
+        if (fullPath.join(' / ').toLocaleLowerCase().includes(query)) {
+          cards.push({ key: 'match:' + JSON.stringify(fullPath), name, color: 'blue', description: path.join(' / ') || 'Top-level album',
+            open: () => local ? onAlbum(local) : onFindArchive(anchor, childPath) })
+        }
+      }
+      for (const { name, chat } of node.chats) {
+        if ([...path, name].join(' / ').toLocaleLowerCase().includes(query)) {
+          cards.push({ key: 'chat:' + chat.chatId, name, color: 'mint', description: path.join(' / ') || 'Top-level album',
+            open: () => onFindArchive(anchor, relative, chat) })
+        }
+      }
+    }
+    for (const group of groups) {
+      if (group.purpose === 'album-photos' || group.state !== 'archived') continue
+      const path = localPaths.get(group.albumId) ?? []
+      if ([...path, group.name].join(' / ').toLocaleLowerCase().includes(query)) {
+        cards.push({ key: 'group:' + group.id, name: group.name, color: 'mint', description: path.join(' / '), open: () => onChat(group.id) })
+      }
+    }
+  }
   cards.sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
 
   return <div className="telegram-albums">
+    {!nested && <input type="search" aria-label="Find albums" placeholder="Find albums" value={search}
+      onChange={event => setSearch(event.target.value)} />}
     {cards.length > 0 && <section aria-label={nested ? 'Child albums' : 'Albums'}>
       {nested && <h2>Child albums</h2>}
       <div className="telegram-album-grid">
         {cards.map(card => <button key={card.key} type="button" className="telegram-album-card" aria-label={card.name}
-          aria-describedby={`album-description-${encodeURIComponent(card.key)}`} disabled={busy} onClick={card.open}>
+          aria-describedby={`album-description-${encodeURIComponent(card.key)}`} disabled={busy} onClick={() => { setSearch(''); card.open() }}>
           <span className={`telegram-album-cover ${card.color}`}><FolderOpen size={28} aria-hidden="true" /></span>
           <span className="telegram-album-label"><span><strong>{card.name}</strong><small id={`album-description-${encodeURIComponent(card.key)}`}>{card.description}</small></span>
             <ChevronRight size={19} aria-hidden="true" /></span>
@@ -98,7 +137,8 @@ export function TelegramAlbums({ album, folders, albumIds, groups, archived, arc
       </div>
     </section>}
     {archiveStatus && <p role="status">{archiveStatus}</p>}
-    {!archiveStatus && !showingPhotos && cards.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
+    {!archiveStatus && finding && cards.length === 0 && <p role="status">No matching albums.</p>}
+    {!archiveStatus && !finding && !showingPhotos && cards.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
       <span className="empty-icon"><FolderOpen size={23} aria-hidden="true" /></span>
       <h2>{nested ? 'This album is empty' : 'No Telegram albums yet'}</h2>
       <p>{archivePath.length ? 'Refresh to check for album changes.' : album ? 'Choose Add photos to put the first photos here.' : 'Choose New album to get started.'}</p>
@@ -116,7 +156,7 @@ export function TelegramAlbums({ album, folders, albumIds, groups, archived, arc
       </div>
     </section>}
 
-    {!nested && <button className="telegram-chat-card saved-messages-card" type="button" disabled={busy} onClick={() => onChat('')}>
+    {!nested && !finding && <button className="telegram-chat-card saved-messages-card" type="button" disabled={busy} onClick={() => onChat('')}>
       <span className="saved-transfer-icon"><Bookmark size={21} aria-hidden="true" /></span>
       <span><strong>Saved Messages</strong><small>Your personal Telegram chat</small></span>
       <ChevronRight size={19} aria-hidden="true" />

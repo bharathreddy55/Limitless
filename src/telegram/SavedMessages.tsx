@@ -505,10 +505,10 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     }
   }
 
-  function openArchive(path: string[], chat?: ArchivedChat) {
+  function openArchive(path: string[], chat?: ArchivedChat, anchor = albumId) {
     if (pending.current || queue) return
-    if (!path.length && !chat) { openAlbums(albumId); return }
-    navigateAlbum(albumId)
+    if (!path.length && !chat) { openAlbums(anchor); return }
+    navigateAlbum(anchor)
     setArchivePath(path)
     setArchiveChat(chat)
     const client = session.current
@@ -994,6 +994,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} showingPhotos={albumPhotos || Boolean(queue)}
       archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
       onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
+      onFindArchive={(anchor, path, chat) => openArchive(path, chat, anchor)}
       busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />}
     {!showAlbums && !archiveChat && archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
       <label htmlFor="telegram-chat">Telegram chat</label>
