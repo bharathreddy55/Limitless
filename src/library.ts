@@ -40,7 +40,7 @@ export function makeFolder(name: string, count: number, parentId: string | null 
   return { id: crypto.randomUUID(), name, color: colorOptions[count % colorOptions.length], parentId }
 }
 
-export function folderPaths(folders: Folder[]) {
+export function folderSegments(folders: Folder[]) {
   const byId = new Map(folders.map((folder) => [folder.id, folder]))
   return new Map(folders.map((folder) => {
     const path = [folder.name]
@@ -51,8 +51,12 @@ export function folderPaths(folders: Folder[]) {
       path.push(parent.name)
       parent = byId.get(parent.parentId ?? '')
     }
-    return [folder.id, path.reverse().join(' / ')]
+    return [folder.id, path.reverse()]
   }))
+}
+
+export function folderPaths(folders: Folder[]) {
+  return new Map([...folderSegments(folders)].map(([id, segments]) => [id, segments.join(' / ')]))
 }
 
 export function formatSize(bytes: number) {

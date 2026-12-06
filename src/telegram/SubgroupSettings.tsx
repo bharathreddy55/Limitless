@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react'
+import { chatDisplayTitle } from './album-title'
 import { folderPaths, type Folder } from '../library'
 import type { TelegramSubgroup } from '../storage'
 
@@ -47,7 +48,7 @@ export function SubgroupSettings({ folders, preferredAlbumId, groups, disabled, 
         return <li key={group.id}>
           <div>
             <strong>{paths.get(folder.id)} / {group.name}</strong>
-            <p>{stateText[group.state]}{group.state !== 'draft' && ` · ${group.title}`}</p>
+            <p>{stateText[group.state]}{group.state !== 'draft' && ` · ${chatDisplayTitle(group.title)}`}</p>
           </div>
           {group.state !== 'archived' && <button className="button" disabled={disabled}
             onClick={() => onRetry(folder, group)}>{actions[group.state]}</button>}

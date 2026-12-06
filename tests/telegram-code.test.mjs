@@ -2,6 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { SentCode } from '@mtcute/web'
 import { createConnection } from '../src/telegram/connection.ts'
+import { telegramAlbumPath, telegramAlbumTitle } from '../src/telegram/album-title.ts'
+
+test('archived titles round trip with leaf first, including nested names with separators', () => {
+  assert.equal(telegramAlbumTitle(['2026', 'NOVEMBER', 'Kotitheerdham Temple']), 'Kotitheerdham Temple:NOVEMBER::2026::tgstorage')
+  assert.deepEqual(telegramAlbumPath('Kotitheerdham Temple:NOVEMBER::2026::tgstorage'), ['2026', 'November', 'Kotitheerdham Temple'])
+  for (const path of [['Travel'], ['Travel', 'Japan'], ['Travel', 'Japan', 'Day:1', 'Morning / evening']]) {
+    assert.deepEqual(telegramAlbumPath(telegramAlbumTitle(path)), path)
+  }
+  assert.deepEqual(telegramAlbumPath('Trips / Japan · Tokyo'), ['Trips', 'Japan', 'Tokyo'])
+  assert.deepEqual(telegramAlbumPath('Ordinary: chat'), ['Ordinary: chat'])
+})
 
 test('Telegram controls when a fallback is available and the replacement hash verifies the new code', async () => {
   let timeout = 60

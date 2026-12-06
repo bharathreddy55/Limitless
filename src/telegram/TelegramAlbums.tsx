@@ -2,6 +2,7 @@ import { Bookmark, ChevronRight, FolderOpen, MessagesSquare } from 'lucide-react
 import type { Folder } from '../library'
 import type { TelegramSubgroup } from '../storage'
 import { archiveTree } from './archive-tree'
+import { albumLabel } from './album-title'
 import { ArchiveAlbums } from './ArchiveAlbums'
 import type { ArchivedChat } from './saved-client'
 
@@ -46,11 +47,11 @@ export function TelegramAlbums({ album, folders, albumIds, groups, archived, arc
   const visited = new Set<string>()
   while (ancestor && !visited.has(ancestor.id)) {
     visited.add(ancestor.id)
-    path.unshift(ancestor.name)
+    path.unshift(albumLabel(ancestor.name))
     ancestor = foldersById.get(ancestor.parentId ?? '')
   }
   const branch = path.reduce<typeof root | undefined>((node, name) => node?.folders.get(name), root)
-  if (branch) for (const child of children) branch.folders.delete(child.name)
+  if (branch) for (const child of children) branch.folders.delete(albumLabel(child.name))
   const hasArchive = branch && (branch.folders.size > 0 || branch.chats.length > 0)
 
   return <div className="telegram-albums">

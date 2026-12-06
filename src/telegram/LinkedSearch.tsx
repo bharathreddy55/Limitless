@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Search } from 'lucide-react'
 import { Modal } from '../components'
+import { chatDisplayTitle } from './album-title'
 import { displaySize } from '../library'
 import type { TelegramChatAddress, TelegramSubgroup } from '../storage'
 import { describeFailure } from './connection'
@@ -40,7 +41,7 @@ export function LinkedSearch({ session, groups, hidden, onOpen, onClose }: {
     const chats = new Map<number, Chat>()
     for (const group of groups) {
       if (group.state === 'archived' && !chats.has(group.peer.chatId)) {
-        chats.set(group.peer.chatId, { title: group.title, albumId: group.albumId, peer: group.peer })
+        chats.set(group.peer.chatId, { title: chatDisplayTitle(group.title), albumId: group.albumId, peer: group.peer })
       }
     }
     const initial = { term, matches: [], cursors: [{ title: 'Saved Messages', albumId: null, peer: null }, ...chats.values()] }

@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Bookmark, FileUp, FolderOpen, ImagePlus, Images,
 import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
-import { folderPaths, formatSize, isMedia, makeFolder, type Folder } from '../library'
+import { folderPaths, folderSegments, formatSize, isMedia, makeFolder, type Folder } from '../library'
 import { addFolder, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, telegramMessageLocation,
   updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
@@ -16,8 +16,9 @@ import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
 import { ArchiveFiles } from './ArchiveAlbums'
+import { chatDisplayTitle } from './album-title'
 import type { ArchivedChat } from './saved-client'
-import { albumPhotoChat, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
+import { albumPhotoChat, checkChatTitle, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
 import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
 import { checkBackupPassphrase, encryptIndexBackup, openEncryptedIndex } from './encrypted-index'
 import './saved.css'
@@ -149,7 +150,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
   const albumPhotos = source?.purpose === 'album-photos'
   const sourceName = albumPhotos || queue?.photoAlbumId ? album?.name ?? 'Album photos' : source?.name ?? 'Saved Messages'
   const sourcePeer = source?.state === 'archived' ? source.peer : null
-  const sourceDescription = source?.state === 'archived' ? source.title : 'your Telegram account'
+  const sourceDescription = source?.state === 'archived' ? chatDisplayTitle(source.title) : 'your Telegram account'
   const defaultFolderId = source?.albumId ?? null
   const browsingAlbums = sourceId === undefined
   const showAlbums = browsingAlbums || albumPhotos
@@ -541,6 +542,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
       if (!folder || !name || name.length > 60) {
         throw new TelegramError('Choose an album and enter a subgroup name of up to 60 characters.')
       }
+      checkChatTitle([...(folderSegments(folders).get(folder.id) ?? [folder.name]), name])
       const group = { id: crypto.randomUUID(), albumId, name, state: 'draft' } as const
       try {
         await addTelegramSubgroup(client.accountId, group)
@@ -559,7 +561,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
 
   async function finishSubgroupSetup(client: SavedSession, folder: Folder, group: TelegramSubgroup) {
     try {
-      await setUpSubgroup(client, paths.get(folder.id) ?? folder.name, group)
+      await setUpSubgroup(client, folderSegments(folders).get(folder.id) ?? [folder.name], group)
     } finally {
       await readTelegramSubgroups(client.accountId).then(setGroups)
     }
@@ -743,7 +745,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
           setBusy('Preparing the album’s Telegram chat…')
           const folder = folders.find((item) => item.id === queue.photoAlbumId)
           if (!folder) throw new TelegramError('This album is unavailable.')
-          const photos = await setUpAlbumPhotos(client, folder.id, paths.get(folder.id) ?? folder.name)
+          const photos = await setUpAlbumPhotos(client, folder.id, folderSegments(folders).get(folder.id) ?? [folder.name])
             .finally(() => readTelegramSubgroups(client.accountId).then(setGroups))
           await refresh(client, photos.peer)
           setSourceId(photos.id)
@@ -1094,7 +1096,7 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     </>}
     {archiveChat && client && <ArchiveFiles key={archiveChat.chatId} chat={archiveChat} session={client}
-      onOpen={file => { setError(''); setLinkedSelection({ file, chat: { title: archiveChat.title, albumId: albumId } }) }}
+      onOpen={file => { setError(''); setLinkedSelection({ file, chat: { title: chatDisplayTitle(archiveChat.title), albumId: albumId } }) }}
       onClose={() => setArchiveChat(undefined)} />}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}

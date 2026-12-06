@@ -3,6 +3,7 @@ import { FolderOpen, MessagesSquare } from 'lucide-react'
 import { FileBadge, Modal } from '../components'
 import { displaySize } from '../library'
 import type { ArchiveBranch } from './archive-tree'
+import { telegramAlbumPath } from './album-title'
 import { describeFailure } from './connection'
 import type { ArchivedChat, HistoryOffset, SavedFile, SavedSession } from './saved-client'
 
@@ -52,7 +53,7 @@ export function ArchiveFiles({ chat, session, onOpen, onClose }: {
     void load()
     return () => { pending.current?.abort(); pending.current = null }
   }, [session, chat.chatId])
-  return <Modal title={chat.title} onClose={onClose} wide><div className="dialog-body">
+  return <Modal title={telegramAlbumPath(chat.title).at(-1)!} onClose={onClose} wide><div className="dialog-body">
     {files.map(file => <button key={file.id} className="telegram-chat-card" onClick={() => onOpen(file)}>
       <FileBadge file={file} /><span><strong>{file.name}</strong><small>{displaySize(file)}</small></span>
     </button>)}

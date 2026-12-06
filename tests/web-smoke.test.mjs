@@ -158,7 +158,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
           async *iterDialogs({archived}) {
             if (archived !== 'only') throw Error('Archive filter missing')
             yield {peer:{type:'user',displayName:'Personal conversation'}}
-            for (const [id, title] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group']]) {
+            for (const [id, title] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group'],[37,'Kotitheerdham Temple:NOVEMBER::2026::tgstorage']]) {
               if (id === 34 && window.unarchivedTrip) continue
               yield {peer:{type:'chat',id:-id,displayName:title,raw:{_:'chat'},inputPeer:{_:'inputPeerChat',chatId:id}}}
             }
@@ -179,6 +179,12 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       const albums = page => page.getByRole('heading', { name: 'Telegram albums', exact: true })
       await albums(first).waitFor()
       const archive = first.getByRole('region', { name: 'Archived Telegram albums' })
+      await archive.locator('summary').filter({ hasText: '2026' }).click()
+      await archive.locator('summary').filter({ hasText: 'November' }).click()
+      await archive.getByRole('button', { name: 'Kotitheerdham Temple', exact: true }).click()
+      await first.getByRole('dialog', { name: 'Kotitheerdham Temple', exact: true }).getByText('No files in this chat.').waitFor()
+      assert.equal(await first.evaluate(() => window.openedChat), 37)
+      await first.keyboard.press('Escape')
       await archive.locator('summary').filter({ hasText: 'Trips' }).click()
       await archive.locator('summary').filter({ hasText: 'Japan' }).click()
       await archive.getByRole('button', { name: 'Tokyo' }).click()

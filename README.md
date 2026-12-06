@@ -6,7 +6,7 @@ The local file manager includes a date-grouped photo and video gallery, albums, 
 
 On Chrome, sign in once and open the same Limitless address in another tab or window in that profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open. Signing out in one tab signs out the others. Incognito windows and different Preview addresses have separate sign-ins.
 
-The album home also reads groups and channels from Telegram’s Archived Chats. A title such as `Trips / Japan · Tokyo` appears under Trips → Japan as Tokyo. Other archived groups keep their Telegram names. Already-linked chats remain in their existing Limitless albums. Open an archived chat to browse and download files, or choose **Refresh** to check for archive changes.
+The album home also reads groups and channels from Telegram’s Archived Chats. A title such as `Kotitheerdham Temple:NOVEMBER::2026::tgstorage` opens as 2026 → November → Kotitheerdham Temple. The suffix identifies the app and is hidden in the album browser. Earlier titles such as `Trips / Japan · Tokyo` still open under Trips → Japan. Other archived groups keep their Telegram names. Already-linked chats remain in their existing Limitless albums. Open an archived chat to browse and download files, or choose **Refresh** to check for archive changes.
 
 Run the app from this directory with Node.js 24 and npm.
 
@@ -77,7 +77,7 @@ For uploads over 10 MiB and up to 100 MiB, **Pause upload** preserves the parts 
 
 ### Use private Telegram chats for subgroups
 
-Choose **New album** in **Telegram albums**, or **New child album** inside an album. The new album appears immediately, even while empty, and is included in your organization backup. Open **Telegram subgroups** and enter a subgroup name. **Add subgroup** saves the setup in this browser, creates a private group under your Telegram account, and moves it to **Archived Chats**. Its Telegram title uses `Album · Subgroup`. Repeat for as many subgroups as you need, subject to Telegram’s group and rate limits.
+Choose **New album** in **Telegram albums**, or **New child album** inside an album. The new album appears immediately, even while empty, and is included in your organization backup. Open **Telegram subgroups** and enter a subgroup name. **Add subgroup** saves the setup in this browser, creates a private group under your Telegram account, and moves it to **Archived Chats**. Its Telegram title starts with the subgroup, followed by its parents from nearest to outermost and the `::tgstorage` suffix. Album photo chats use the album itself as the leaf. Repeat for as many subgroups as you need, subject to Telegram’s group and rate limits.
 
 Open an album and then a subgroup from **Telegram albums**. Once inside a chat, the **Telegram chat** menu lets you switch chats directly. In Telegram, open **Archived Chats** and find the group by title to manage its files. If you change the group’s files in Telegram, refresh the subgroup in Limitless. You can also use **Open in Telegram** in a subgroup file’s details. The album-to-chat links are stored in the current browser profile for your Telegram account.
 

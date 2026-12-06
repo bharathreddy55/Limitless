@@ -1,6 +1,13 @@
 import { addTelegramSubgroup, readTelegramSubgroups, replaceTelegramSubgroup, type TelegramChatAddress, type TelegramSubgroup } from '../storage'
 import { TelegramError } from './connection'
 import { groupCreationRejected, type SavedSession } from './saved-client'
+import { telegramAlbumTitle } from './album-title'
+
+export function checkChatTitle(path: string[]) {
+  const title = telegramAlbumTitle(path)
+  if (title.length > 128) throw new TelegramError('This album path is too long for a Telegram chat title. Use a shorter album path.')
+  return title
+}
 
 async function update(client: SavedSession, before: TelegramSubgroup, next: TelegramSubgroup) {
   if (!await replaceTelegramSubgroup(client.accountId, before, next)) {
@@ -8,12 +15,12 @@ async function update(client: SavedSession, before: TelegramSubgroup, next: Tele
   }
 }
 
-export async function setUpSubgroup(client: SavedSession, albumName: string, group: TelegramSubgroup) {
+export async function setUpSubgroup(client: SavedSession, albumPath: string[], group: TelegramSubgroup) {
   if (group.state === 'archived') return group.peer
   let title: string
   let peer: TelegramChatAddress | undefined
   if (group.state === 'draft') {
-    title = `${Array.from(albumName).slice(-60).join('')} · ${group.name}`
+    title = checkChatTitle(group.purpose === 'album-photos' ? albumPath : [...albumPath, group.name])
     const pending = { ...group, title, state: 'pending' } as const
     await update(client, group, pending)
     try {
@@ -43,10 +50,11 @@ export function albumPhotoChat(groups: TelegramSubgroup[], albumId: string | nul
   return groups.find((group) => group.albumId === albumId && group.purpose === 'album-photos')
 }
 
-export async function setUpAlbumPhotos(client: SavedSession, albumId: string, albumPath: string) {
+export async function setUpAlbumPhotos(client: SavedSession, albumId: string, albumPath: string[]) {
   const account = client.accountId
   let group = albumPhotoChat(await readTelegramSubgroups(account), albumId)
   if (!group) {
+    checkChatTitle(albumPath)
     const draft = { id: crypto.randomUUID(), albumId, name: 'Album photos', purpose: 'album-photos', state: 'draft' } as const
     try {
       await addTelegramSubgroup(account, draft)
