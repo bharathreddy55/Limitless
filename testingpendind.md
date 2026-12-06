@@ -1,5 +1,7 @@
 # Limitless manual testing
 
+- [ ] On desktop web and a physical Android phone running the updated build, open Telegram albums in light and dark themes. Check card labels and search, then open a deeply nested album and use the breadcrumb to jump to a parent. Verify that file actions are reachable at phone width.
+
 - [ ] On the protected Preview, refresh the album grid and locate **Nandu** and **Prasanna** at their expected paths. Compare each path with its original Telegram chat title. Create two sibling albums under an imported album and another child inside one sibling. Reload and check that the children and original files are still accessible.
 
 - [ ] On the protected Preview, open **2026 → November → Kotitheerdham Temple** and verify its files. Add a photo to a newly created nested album and check in Telegram that the chat title starts with the leaf name, follows with its parents, and ends in `::tgstorage`.

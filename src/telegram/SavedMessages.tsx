@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, ArrowRight, Bookmark, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
 import { FolderForm } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
@@ -953,18 +953,41 @@ export default function SavedMessages({ folders, onBack, onFoldersChanged, share
     </div>
   </main>
 
-  return <main className="saved-workspace">
+  const ancestors: Folder[] = []
+  const visited = new Set<string>()
+  let ancestor = insideArchive ? album : showAlbums ? parentAlbum : sourceAlbum
+  while (ancestor && !visited.has(ancestor.id)) {
+    ancestors.unshift(ancestor)
+    visited.add(ancestor.id)
+    ancestor = folders.find(folder => folder.id === ancestor?.parentId)
+  }
+  const currentAlbum = showAlbums ? archivePath.at(-1) ?? album?.name ?? 'Telegram albums' : sourceName
+  const breadcrumbs = [
+    { key: 'home', name: 'All albums', open: () => openAlbums(null) },
+    ...ancestors.map(folder => ({ key: folder.id, name: folder.name, open: () => openAlbums(folder.id) })),
+    ...archivePath.slice(0, archiveChat ? undefined : -1).map((name, index) => ({
+      key: `archive:${index}`, name, open: () => openArchive(archivePath.slice(0, index + 1)),
+    })),
+  ]
+
+  return <main className="saved-workspace telegram-library">
     {navigation}
-    {(!showAlbums || album || insideArchive) && <button className="back-link saved-album-back" type="button" disabled={Boolean(busy) || Boolean(queue)}
-      onClick={() => insideArchive ? openArchive(archiveChat ? archivePath : archivePath.slice(0, -1)) : openAlbums((showAlbums ? parentAlbum : sourceAlbum)?.id ?? null)}>
-      <ArrowLeft size={17} aria-hidden="true" /> Back to {(insideArchive ? archivePath.at(archiveChat ? -1 : -2) ?? album?.name : (showAlbums ? parentAlbum : sourceAlbum)?.name) ?? 'all albums'}
-    </button>}
+    {(!showAlbums || album || insideArchive) && <nav className="saved-breadcrumbs" aria-label="Album path">
+      <ol>
+        {breadcrumbs.map((crumb, index) => <li key={crumb.key}>
+          {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
+          <button type="button" disabled={Boolean(busy || queue)} onClick={crumb.open}
+            aria-label={index === breadcrumbs.length - 1 ? `Back to ${index === 0 ? 'all albums' : crumb.name}` : undefined}>{crumb.name}</button>
+        </li>)}
+        <li aria-current="page"><ChevronRight size={14} aria-hidden="true" /><span>{currentAlbum}</span></li>
+      </ol>
+    </nav>}
     <div className="page-head saved-heading">
       <div className="saved-heading-title">
         <span className="saved-heading-icon">{showAlbums || archiveChat ? <FolderOpen size={25} aria-hidden="true" /> : <Bookmark size={25} aria-hidden="true" />}</span>
         <div>
           <span className="saved-origin"><Send size={14} aria-hidden="true" /> Telegram Production</span>
-          <h1 ref={heading} tabIndex={-1}>{showAlbums ? archivePath.at(-1) ?? album?.name ?? 'Telegram albums' : sourceName}</h1>
+          <h1 ref={heading} tabIndex={-1}>{currentAlbum}</h1>
           {!showAlbums && <p>{items.length} loaded from {archiveChat ? chatDisplayTitle(archiveChat.title) : sourceDescription}</p>}
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { Bookmark, ChevronRight, FolderOpen, MessagesSquare } from 'lucide-react'
+import { Bookmark, ChevronRight, FolderOpen, MessagesSquare, Search, X } from 'lucide-react'
 import { useState } from 'react'
 import { folderSegments, type Folder } from '../library'
 import type { TelegramSubgroup } from '../storage'
@@ -123,8 +123,14 @@ export function TelegramAlbums({ album, folders, albumIds, groups, archived, arc
   cards.sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
 
   return <div className="telegram-albums">
-    {!nested && <input type="search" aria-label="Find albums" placeholder="Find albums" value={search}
-      onChange={event => setSearch(event.target.value)} />}
+    {!nested && <div className="search telegram-album-search">
+      <Search size={18} aria-hidden="true" />
+      <input type="search" aria-label="Find albums" placeholder="Find albums" value={search}
+        onChange={event => setSearch(event.target.value)} />
+      {search && <button className="icon-button" type="button" aria-label="Clear album search" onClick={() => setSearch('')}>
+        <X size={16} aria-hidden="true" />
+      </button>}
+    </div>}
     {cards.length > 0 && <section aria-label={nested ? 'Child albums' : 'Albums'}>
       {nested && <h2>Child albums</h2>}
       <div className="telegram-album-grid">
