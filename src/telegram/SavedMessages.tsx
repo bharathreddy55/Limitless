@@ -3,10 +3,10 @@ import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode
 import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, HardDrive, ImagePlus, Images, Infinity, LockKeyhole, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, SlidersHorizontal, X } from 'lucide-react'
 import { DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
-import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
+import { deviceName, nativeDevice, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, type Folder, type Theme } from '../library'
-import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
-  updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
+import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
+  updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramChatAddress, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
@@ -17,11 +17,12 @@ import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
 import { albumLabel, chatDisplayTitle, telegramAlbumPath } from './album-title'
 import { makeAlbumCover } from './album-cover'
-import { formatAlbumPhotos, type PhotoCount } from './album-photo-counts'
+import { formatAlbumPhotos } from './album-photo-counts'
+import { useTelegramPhotoCounts } from './useTelegramPhotoCounts'
 import type { ArchivedChat } from './saved-client'
 import { albumPhotoChat, checkChatTitle, setUpAlbumPhotos, setUpSubgroup } from './subgroups'
-import { createIndexBackup, openIndexBackup, parseTags } from './index-backup'
-import { checkBackupPassphrase, encryptIndexBackup, openEncryptedIndex } from './encrypted-index'
+import { parseTags } from './index-backup'
+import { useOrganizationBackup } from './useOrganizationBackup'
 import './saved.css'
 import type { TabLogin } from './TabWorkspace'
 
@@ -36,7 +37,6 @@ type Job = {
   state: 'ready' | 'sending' | 'paused' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
 }
 type UploadQueue = { jobs: Job[]; index: number; progress: number; source: TelegramChatAddress | null; photoAlbumId?: string }
-type EncryptedUpload = { file: File; id: UploadId }
 
 const pausedUpload = new DOMException('Upload paused', 'AbortError')
 const uploadStateLabel: Record<Job['state'], string> = {
@@ -155,10 +155,6 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const [discoveredChats, setArchivedChats] = useState<ArchivedChat[]>([])
   const [deletedAlbums, setDeletedAlbums] = useState<DeletedTelegramAlbum[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [photoCounts, setPhotoCounts] = useState(new Map<number, PhotoCount | null>())
-  const photoCountCache = useRef(new Map<number, PhotoCount>())
-  const photoCountRequest = useRef<AbortController | null>(null)
-  const [photoRevision, setPhotoRevision] = useState(0)
   const [archiveStatus, setArchiveStatus] = useState('')
   const [archiveRevision, setArchiveRevision] = useState(0)
   const [archiveChat, setArchiveChat] = useState<ArchivedChat>()
@@ -167,8 +163,6 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const [batch, setBatch] = useState<Set<string>>()
   const [selectingImages, setSelectingImages] = useState(false)
   const [imagesToDelete, setImagesToDelete] = useState<SavedFile[]>()
-  const [backup, setBackup] = useState<TelegramIndexData>()
-  const [encryptedUpload, setEncryptedUpload] = useState<EncryptedUpload>()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState('')
@@ -219,43 +213,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     return () => request.abort()
   }, [connected, archiveRevision])
 
-  useEffect(() => {
-    const client = session.current
-    if (!connected || !client) return
-    const request = new AbortController()
-    photoCountRequest.current = request
-    const sources = new Map<number, TelegramChatAddress | ArchivedChat>()
-    for (const chat of archivedChats) sources.set(chat.chatId, chat)
-    for (const group of groups) {
-      if (group.state === 'archived') sources.set(group.peer.chatId, group.peer)
-    }
-    const cached = photoCountCache.current
-    const queue = [...sources.values()].filter(source => !cached.has(source.chatId)).values()
-    const countAvailablePhotos = async () => {
-      for (const source of queue) {
-        if (request.signal.aborted) return
-        const count = await client.countPhotos(source, request.signal).catch(() => null)
-        if (request.signal.aborted) return
-        if (count) cached.set(source.chatId, count)
-        setPhotoCounts(current => new Map(current).set(source.chatId, count))
-      }
-    }
-    void countAvailablePhotos()
-    void countAvailablePhotos()
-    return () => request.abort()
-  }, [connected, archivedChats, groups, photoRevision])
-
-  function refreshPhotoCounts(chatIds?: ReadonlySet<number>) {
-    photoCountRequest.current?.abort()
-    if (chatIds) {
-      for (const id of chatIds) photoCountCache.current.delete(id)
-      setPhotoCounts(current => new Map([...current].filter(([id]) => !chatIds.has(id))))
-    } else {
-      photoCountCache.current.clear()
-      setPhotoCounts(new Map())
-    }
-    setPhotoRevision(value => value + 1)
-  }
+  const organizationBackup = useOrganizationBackup({ session, run, refreshOrganization, setNotice })
+  const { photoCounts, refreshPhotoCounts } = useTelegramPhotoCounts(session, connected, archivedChats, groups)
 
   useEffect(() => {
     alive.current = true
@@ -476,9 +435,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     setArchiveChat(undefined)
     setArchivePath([])
     setArchivedChats([])
-    photoCountRequest.current?.abort()
-    photoCountCache.current.clear()
-    setPhotoCounts(new Map())
+    refreshPhotoCounts()
     setArchiveStatus('')
     if (session.current?.authorized) {
       onTabLogin?.(null)
@@ -504,8 +461,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     setLinkedSelection(undefined)
     setBatch(undefined)
     setImagesToDelete(undefined)
-    setBackup(undefined)
-    setEncryptedUpload(undefined)
+    organizationBackup.reset()
     setQueue(undefined)
     setSearch('')
     setFilter('all')
@@ -729,90 +685,6 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       const updated = new Set(records.map((record) => record.id))
       setMetadata((previous) => [...previous.filter((item) => !updated.has(item.id)), ...records])
       if (batch) setNotice(`Updated ${records.length} selected files.`)
-    })
-  }
-
-  function exportBackup() {
-    const client = session.current
-    if (!client) return
-    void run('Preparing backup…', 'Could not export this backup.', async () => {
-      const data = await readTelegramIndex(client.accountId)
-      const backup = createIndexBackup(client.accountId, data)
-      const name = `limitless-index-${new Date().toISOString().slice(0, 10)}.json`
-      if (isNativeApp) {
-        setNotice(await exportDeviceFile(backup, name, 'save'))
-        return
-      }
-      const url = URL.createObjectURL(backup)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = name
-      document.body.append(link)
-      link.click()
-      link.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 3000)
-      setNotice('Organization backup exported.')
-    })
-  }
-
-  function chooseBackup(file: File) {
-    const client = session.current
-    if (!client) return
-    void run('Checking backup…', 'Could not open this backup.', async () => {
-      setBackup(undefined)
-      setBackup(await openIndexBackup(file, client.accountId))
-    })
-  }
-
-  async function sendEncrypted(client: SavedSession, upload: EncryptedUpload) {
-    try {
-      await client.uploadEncryptedIndex(upload.file, upload.id)
-      setNotice('Encrypted backup saved in Telegram Saved Messages.')
-    } catch (reason) {
-      if (!isDuplicateUpload(reason)) throw reason
-      setNotice('Telegram already received this upload ID. Load the latest encrypted backup to verify it.')
-    }
-    setEncryptedUpload(undefined)
-  }
-
-  function saveEncrypted(passphrase: string) {
-    const client = session.current
-    if (!client || encryptedUpload) return
-    void run('Encrypting and saving the organization backup…', 'Could not save this encrypted backup. Retry the pending upload if shown.', async () => {
-      const data = await readTelegramIndex(client.accountId)
-      const index = createIndexBackup(client.accountId, { ...data, subgroups: data.subgroups.filter((group) => 'peer' in group) })
-      const upload = { file: await encryptIndexBackup(index, passphrase), id: newUploadId() }
-      setEncryptedUpload(upload)
-      await sendEncrypted(client, upload)
-    })
-  }
-
-  function retryEncrypted() {
-    const client = session.current
-    if (!client || !encryptedUpload) return
-    void run('Retrying the encrypted backup…', 'Could not retry the encrypted backup.', () => sendEncrypted(client, encryptedUpload))
-  }
-
-  function loadEncrypted(passphrase: string) {
-    const client = session.current
-    if (!client) return
-    void run('Loading the encrypted backup from Saved Messages…', 'Could not load the encrypted backup.', async () => {
-      setBackup(undefined)
-      checkBackupPassphrase(passphrase)
-      const encrypted = await client.latestEncryptedIndex()
-      setBackup(await openEncryptedIndex(encrypted, passphrase, client.accountId))
-      setNotice('Backup unlocked. Review its contents before restoring.')
-    })
-  }
-
-  function restoreBackup() {
-    const client = session.current
-    if (!client || !backup) return
-    void run('Restoring backup…', 'Could not restore organization from the backup.', async () => {
-      const result = await restoreTelegramIndex(client.accountId, backup)
-      await refreshOrganization(client.accountId)
-      setBackup(undefined)
-      setNotice(`Restored ${result.addedFolders.length} albums and ${result.importedCount} records. ${result.skipped} records skipped.`)
     })
   }
 
@@ -1487,10 +1359,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     {!insideArchive && <div className="saved-management" role="group" aria-label="Workspace settings">
       <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}
         groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
-      <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
-        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
-        onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
-        onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
+      <IndexBackup {...organizationBackup.controls} busy={Boolean(busy)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} />
     </div>}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
