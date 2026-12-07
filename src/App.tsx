@@ -360,7 +360,7 @@ export function App() {
         </div>}
         {!albumIndex && (visibleFiles.length ? <>
           {media.length > 0 && <MediaGallery files={media} flat={Boolean(term) || destination === 'favorites'} busy={busy}
-            selection={activeImageSelection} onOpen={openFile} onFavorite={favorite} />}
+            selection={activeImageSelection} albumLayouts={Boolean(album && !term)} onOpen={openFile} onFavorite={favorite} />}
           {documents.length > 0 && <section className="documents">
             {media.length > 0 && <h2>Other files</h2>}
             <FileList files={documents} folders={folders} busy={busy} onOpen={openFile} onFavorite={favorite} />

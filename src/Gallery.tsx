@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Film, Folder, Heart, ImageOff } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Film, Folder, Heart, ImageOff } from 'lucide-react'
 import { FileBadge, useObjectUrl } from './components'
 import { displaySize, fileKind, folderPaths, formatDate, type DisplayFile, type Folder as LibraryFolder, type LibraryFile } from './library'
 
@@ -18,7 +18,15 @@ function dayStart(time: number) {
 
 const groupDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
 
-export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, busy, flat = false, selection }: {
+const photoLayouts = [
+  { id: 'timeline', label: 'Timeline', pageSize: 0 },
+  { id: 'single', label: 'Large photo', pageSize: 1 },
+  { id: 'nine', label: '9 per page', pageSize: 9 },
+  { id: 'sixteen', label: '16 per page', pageSize: 16 },
+  { id: 'names', label: 'Names only', pageSize: 0 },
+] as const
+
+export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, busy, flat = false, selection, albumLayouts = false }: {
   files: T[]
   onOpen: (file: T) => void
   onFavorite: (file: T) => void
@@ -26,9 +34,19 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   busy: boolean
   flat?: boolean
   selection?: ReadonlySet<string>
+  albumLayouts?: boolean
 }) {
+  const [layout, setLayout] = useState<(typeof photoLayouts)[number]>(photoLayouts[0])
+  const [page, setPage] = useState(0)
+  const photos = albumLayouts ? files.filter(file => fileKind(file) === 'image') : []
+  const alternateLayout = photos.length > 0 && layout.id !== 'timeline'
+  const lastPage = layout.pageSize ? Math.max(0, Math.ceil(photos.length / layout.pageSize) - 1) : 0
+  const currentPage = Math.min(page, lastPage)
+  const start = currentPage * layout.pageSize
+  const shownPhotos = layout.pageSize ? photos.slice(start, start + layout.pageSize) : photos
   const groups = new Map<number, T[]>()
   for (const file of files) {
+    if (alternateLayout && fileKind(file) === 'image') continue
     const key = flat ? 0 : dayStart(file.addedAt)
     const group = groups.get(key)
     if (group) group.push(file)
@@ -38,7 +56,46 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   const yesterday = new Date(today)
   yesterday.setDate(yesterday.getDate() - 1)
 
+  function renderTile(file: T, namesOnly = false) {
+    const video = fileKind(file) === 'video'
+    return <article className={`media-tile${video ? ' video-tile' : ''}`} key={file.id}>
+      <button className="media-open" onClick={() => onOpen(file)} aria-label={`${selection ? 'Select' : 'Open'} ${file.name}`}
+        aria-pressed={selection?.has(file.id)} disabled={Boolean(selection) && busy} title={file.name}>
+        {!namesOnly && (renderThumbnail ? renderThumbnail(file) : video ? <Film size={32} aria-hidden="true" />
+          : 'content' in file ? <PhotoThumbnail file={file} /> : <ImageOff size={24} aria-hidden="true" />)}
+        <span className="tile-name">{file.name}</span>
+        {selection && <span className="saved-selection-mark" aria-hidden="true">{selection.has(file.id) ? '✓' : '○'}</span>}
+      </button>
+      {!selection && <button className={`tile-favorite${file.favorite ? ' is-favorite' : ''}`}
+        aria-label={`Favorite ${file.name}`} aria-pressed={file.favorite}
+        disabled={busy} onClick={() => onFavorite(file)}>
+        <Heart size={18} aria-hidden="true" />
+      </button>}
+    </article>
+  }
+
   return <div className="timeline">
+    {photos.length > 0 && <div className="album-photo-layouts" role="group" aria-label="Image layout">
+      {photoLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} onClick={() => {
+        setLayout(option)
+        setPage(0)
+      }}>{option.label}</button>)}
+    </div>}
+    {alternateLayout && <section aria-label="Album images">
+      <div className={`media-grid album-photo-grid album-photo-${layout.id}`}>
+        {shownPhotos.map(file => renderTile(file, layout.id === 'names'))}
+      </div>
+      {lastPage > 0 && <nav className="album-photo-pages" aria-label="Photo pages">
+        <button className="icon-button" type="button" aria-label="Previous photo page" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+          <ChevronLeft size={20} aria-hidden="true" />
+        </button>
+        <span aria-live="polite">Photos {start + 1}{shownPhotos.length > 1 ? `–${start + shownPhotos.length}` : ''} of {photos.length}</span>
+        <button className="icon-button" type="button" aria-label="Next photo page" disabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)}>
+          <ChevronRight size={20} aria-hidden="true" />
+        </button>
+      </nav>}
+    </section>}
+    {alternateLayout && groups.size > 0 && <h2 className="album-video-heading">Videos</h2>}
     {[...groups].map(([date, group]) => {
       const relative = date === today ? 'Today' : date === yesterday.getTime() ? 'Yesterday' : ''
       return <section className="day-group" key={date}>
@@ -47,23 +104,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
           {relative && <span>{groupDate.format(date)}</span>}
         </div>}
         <div className="media-grid">
-          {group.map((file) => {
-            const isVideo = fileKind(file) === 'video'
-            return <article className={`media-tile${isVideo ? ' video-tile' : ''}`} key={file.id}>
-              <button className="media-open" onClick={() => onOpen(file)} aria-label={`${selection ? 'Select' : 'Open'} ${file.name}`}
-                aria-pressed={selection?.has(file.id)} disabled={Boolean(selection) && busy} title={file.name}>
-                {renderThumbnail ? renderThumbnail(file) : isVideo ? <Film size={32} aria-hidden="true" />
-                  : 'content' in file ? <PhotoThumbnail file={file} /> : <ImageOff size={24} aria-hidden="true" />}
-                <span className="tile-name">{file.name}</span>
-                {selection && <span className="saved-selection-mark" aria-hidden="true">{selection.has(file.id) ? '✓' : '○'}</span>}
-              </button>
-              {!selection && <button className={`tile-favorite${file.favorite ? ' is-favorite' : ''}`}
-                aria-label={`Favorite ${file.name}`} aria-pressed={file.favorite}
-                disabled={busy} onClick={() => onFavorite(file)}>
-                <Heart size={18} aria-hidden="true" />
-              </button>}
-            </article>
-          })}
+          {group.map(file => renderTile(file))}
         </div>
       </section>
     })}

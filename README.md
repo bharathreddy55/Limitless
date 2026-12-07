@@ -77,6 +77,8 @@ Use **Find albums** to search by name or album path at any depth. Matching resul
 
 Open a card to browse its child albums, subgroups, or files. Use **Back** to return one level or select an ancestor in the breadcrumb to jump to it. Choose **New album** on the home screen or **New child album** inside an album, including imported albums.
 
+Albums with images offer **Timeline**, **Large photo**, **9 per page**, **16 per page**, and **Names only** views. Use the page arrows under the photo grid to browse, or click a photo or filename to open the preview.
+
 Use **Delete album** inside an album to remove it and its descendants from the Telegram album browser on this device. Restore them from **Deleted albums** on the Albums home. Telegram keeps the original files and chats.
 
 Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selected images** asks for confirmation. For one photo, open the preview and choose **Delete image** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.

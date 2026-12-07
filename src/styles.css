@@ -157,6 +157,37 @@ h1, h2, p { margin: 0; }
 .media-tile:hover .tile-favorite, .media-tile:focus-within .tile-favorite, .tile-favorite.is-favorite { opacity: 1; }
 .tile-favorite.is-favorite { color: #ffc4df; }
 
+.album-photo-layouts, .album-photo-pages {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .25rem;
+}
+.album-photo-layouts { justify-self: start; margin-bottom: .75rem; padding: .25rem; border-radius: .75rem; background: var(--tone); }
+.album-photo-layouts button {
+  min-height: 2.5rem; padding: .4rem .55rem; border: 1px solid transparent; border-radius: .54rem;
+  color: var(--muted); background: transparent; font-size: .85rem;
+}
+.album-photo-layouts button:hover { color: var(--text); }
+.album-photo-layouts button[aria-pressed="true"] { border-color: var(--line); color: var(--text); background: var(--surface); }
+.media-grid.album-photo-nine { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.media-grid.album-photo-sixteen { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.media-grid.album-photo-single, .media-grid.album-photo-names { grid-template-columns: minmax(0, 1fr); }
+.album-photo-single .media-open { aspect-ratio: auto; height: clamp(12rem, 58dvh, 38rem); }
+.album-photo-single .media-open img { object-fit: contain; scale: none; }
+.album-photo-names { gap: .35rem; }
+.album-photo-names .media-open {
+  display: flex; align-items: center; min-height: 2.75rem; aspect-ratio: auto; padding: .55rem 3rem .55rem .8rem;
+  border: 1px solid var(--line); border-radius: .65rem; background: var(--surface);
+}
+.album-photo-names .media-open[aria-pressed] { padding-inline: 2.8rem .8rem; }
+.album-photo-names .tile-name {
+  position: static; padding: 0; color: var(--text); background: transparent; white-space: normal; overflow-wrap: anywhere; opacity: 1;
+}
+.album-photo-names .tile-favorite { opacity: 1; }
+.album-photo-pages { justify-content: center; margin-top: .5rem; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+.album-video-heading { font-size: 1.05rem; }
+@media (pointer: coarse) {
+  .album-photo-layouts button { min-height: var(--touch-size); }
+}
+
 .album-grid { gap: 1.1rem .85rem; }
 .album { display: grid; gap: .25rem; min-width: 0; padding: 0; border: 0; text-align: left; background: transparent; color: var(--text); }
 .album-cover { display: grid; place-items: center; width: 100%; aspect-ratio: 1.29; margin-bottom: .3rem; overflow: hidden; border-radius: 1rem; }

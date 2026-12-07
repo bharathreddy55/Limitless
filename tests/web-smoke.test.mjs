@@ -127,8 +127,23 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await desktop.getByRole('button', { name: /^Documents\b/ }).click()
       await desktop.getByRole('heading', { name: 'Documents', exact: true, level: 1 }).waitFor()
       assert.equal(await desktop.getByRole('button', { name: 'Select images', exact: true }).count(), 0)
+      assert.equal(await desktop.getByRole('group', { name: 'Image layout' }).count(), 0)
       await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
       await desktop.getByRole('button', { name: /Into the mountains/ }).click()
+      const photoLayout = desktop.getByRole('group', { name: 'Image layout' })
+      const albumImages = desktop.getByRole('region', { name: 'Album images' })
+      await photoLayout.getByRole('button', { name: 'Large photo', exact: true }).click()
+      assert.equal(await albumImages.getByRole('button', { name: /^Open / }).count(), 1)
+      await desktop.getByRole('button', { name: 'Next photo page', exact: true }).click()
+      await albumImages.getByRole('button', { name: 'Open Lakeside boats.jpg', exact: true }).waitFor()
+      for (const option of ['9 per page', '16 per page', 'Names only']) {
+        const layout = photoLayout.getByRole('button', { name: option, exact: true })
+        await layout.click()
+        assert.equal(await layout.getAttribute('aria-pressed'), 'true')
+        assert.equal(await albumImages.getByRole('button', { name: /^Open / }).count(), 3)
+      }
+      assert.equal(await albumImages.locator('img').count(), 0)
+      await checkReflow(desktop, 'Album image layouts')
       await desktop.getByRole('button', { name: 'Select images', exact: true }).click()
       for (const name of ['Dolomites.jpg', 'Lakeside boats.jpg']) {
         await desktop.getByRole('button', { name: `Select ${name}`, exact: true }).click()

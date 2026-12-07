@@ -1397,7 +1397,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
       onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
       onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
-    {media.length > 0 && client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite}
+    {media.length > 0 && client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} albumLayouts={Boolean(album || archiveChat || sourcePeer)} onOpen={openFile} onFavorite={favorite}
       renderThumbnail={(file) => <SavedThumbnail session={client} file={file} />} />}
     {documents.length > 0 && <section className="documents saved-documents">
       {media.length > 0 && <h2>Other files</h2>}
