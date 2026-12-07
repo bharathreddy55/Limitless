@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Download, FileImage, FolderInput, Heart } from 'lucide-react'
-import { DeviceFileActions, FileBadge, Modal, useObjectUrl } from '../components'
+import { DeviceFileActions, FileBadge, Modal, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
 import { isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
 import { displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
@@ -81,7 +81,8 @@ function DownloadVerification({ content }: { content: Blob }) {
   </details>
 }
 
-export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onFavorite, onClose, organizing, organizeError }: {
+export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onFavorite, onClose, onPrevious, onNext,
+  navigationMessage, organizing, organizeError }: {
   file: SavedFile & { tags?: string[] }
   session: SavedSession
   folders: Folder[]
@@ -90,6 +91,9 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   onTags: (tags: string) => void
   onFavorite: () => void
   onClose: () => void
+  onPrevious?: () => void
+  onNext?: () => void
+  navigationMessage?: string
   organizing: boolean
   organizeError: string
 }) {
@@ -113,6 +117,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   const photoUrl = useObjectUrl(photo?.blob)
   const saveContent = blob ?? (photo?.original ? photo.blob : undefined)
   const url = useObjectUrl(blob) ?? (photo?.original ? photoUrl : undefined)
+  const navigationDisabled = organizing || active === 'download' || retainedBytes > 0
 
   useEffect(() => {
     if (!image) return
@@ -175,6 +180,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   }
 
   return <Modal title={file.name} onClose={onClose} wide media={image || (preview && kind === 'video')}
+    onKeyDown={image && !navigationDisabled ? event => handlePreviewArrows(event, onPrevious, onNext) : undefined}
     photoActions={image ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
     {image && <div className="media-stage">
       {photoUrl && <img src={photoUrl} alt={file.name} onError={() => setPhoto(null)} />}
@@ -183,6 +189,8 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
         <p role="status">Preview unavailable.</p>
         <button className="button" type="button" onClick={() => { setPhoto(undefined); setPhotoRequest(value => value + 1) }}>Retry preview</button>
       </div>}
+      <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={navigationDisabled} photo />
+      {navigationMessage && <p className="photo-navigation-message" role="status">{navigationMessage}</p>}
     </div>}
     {preview && url && kind === 'video' && <div className="media-stage"><video src={url} controls playsInline aria-label={file.name} /></div>}
     <div id={actionsId} className="dialog-body" hidden={image && !actionsOpen}>

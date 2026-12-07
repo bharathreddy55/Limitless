@@ -143,6 +143,30 @@ export function Settings({ theme, onTheme, onClose, busy, error }: {
   )
 }
 
+export function PreviewArrows({ onPrevious, onNext, disabled, photo }: {
+  onPrevious?: () => void
+  onNext?: () => void
+  disabled?: boolean
+  photo?: boolean
+}) {
+  return <>
+    {onPrevious && <button type="button" className="viewer-arrow previous" aria-label={photo ? 'Previous photo' : 'Previous item'}
+      disabled={disabled} onClick={onPrevious}><ChevronLeft size={24} aria-hidden="true" /></button>}
+    {onNext && <button type="button" className="viewer-arrow next" aria-label={photo ? 'Next photo' : 'Next item'}
+      disabled={disabled} onClick={onNext}><ChevronRight size={24} aria-hidden="true" /></button>}
+  </>
+}
+
+export function handlePreviewArrows(event: KeyboardEvent<HTMLDialogElement>, onPrevious?: () => void, onNext?: () => void) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+    (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, video, [contenteditable]'))) return
+  const open = event.key === 'ArrowLeft' ? onPrevious : event.key === 'ArrowRight' ? onNext : undefined
+  if (open) {
+    event.preventDefault()
+    open()
+  }
+}
+
 export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavorite, onPrevious, onNext, busy, error }: {
   file: LibraryFile
   folders: Folder[]
@@ -165,12 +189,7 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
   const media = kind === 'image' || kind === 'video'
 
   function browse(event: KeyboardEvent<HTMLDialogElement>) {
-    if (confirm || (event.target instanceof HTMLElement && event.target.closest('input, select, video'))) return
-    const open = event.key === 'ArrowLeft' ? onPrevious : event.key === 'ArrowRight' ? onNext : undefined
-    if (open) {
-      event.preventDefault()
-      open()
-    }
+    if (!confirm && !busy) handlePreviewArrows(event, onPrevious, onNext)
   }
 
   return (
@@ -181,8 +200,7 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
         {url && !mediaFailed && kind === 'video' && <video src={url} controls playsInline preload="metadata"
           aria-label={file.name} onError={() => setMediaFailed(true)} />}
         {mediaFailed && <p>Preview unavailable. Download this file to open it.</p>}
-        {onPrevious && <button className="viewer-arrow previous" aria-label="Previous item" onClick={onPrevious}><ChevronLeft size={24} /></button>}
-        {onNext && <button className="viewer-arrow next" aria-label="Next item" onClick={onNext}><ChevronRight size={24} /></button>}
+        <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} photo={kind === 'image'} />
       </div>}
       <div id={actionsId} className="dialog-body" hidden={kind === 'image' && !actionsOpen}>
         {url && kind === 'pdf' && (

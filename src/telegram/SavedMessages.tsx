@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, Imag
 import { FolderForm, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
-import { folderPaths, folderSegments, formatSize, isMedia, type Folder, type Theme } from '../library'
+import { fileKind, folderPaths, folderSegments, formatSize, isMedia, type Folder, type Theme } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readDeletedTelegramAlbums, readTelegramCovers, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
   updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
@@ -124,6 +124,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   const session = useRef<SavedSession | null>(null)
   const pending = useRef(false)
   const sendAbort = useRef<AbortController | null>(null)
+  const photoPageRequest = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const photoPicker = useRef<HTMLInputElement>(null)
   const coverPicker = useRef<HTMLInputElement>(null)
@@ -148,6 +149,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   const [offset, setOffset] = useState<HistoryOffset>()
   const [queue, setQueue] = useState<UploadQueue>()
   const [selection, setSelection] = useState<string>()
+  const [photoNavigationMessage, setPhotoNavigationMessage] = useState('')
   const [linkedSearch, setLinkedSearch] = useState(false)
   const [linkedSelection, setLinkedSelection] = useState<{ file: SavedFile; chat: Pick<LinkedSearchMatch['chat'], 'title' | 'albumId'> }>()
   const [discoveredChats, setArchivedChats] = useState<ArchivedChat[]>([])
@@ -242,6 +244,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     return () => {
       alive.current = false
       sendAbort.current?.abort()
+      photoPageRequest.current?.abort()
       const client = session.current
       session.current = null
       void client?.close(false).catch(() => {})
@@ -939,7 +942,8 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     if (album) album.push(group)
     else archivedByAlbum.set(group.albumId, [group])
   }
-  const items = files.map((file) => ({ ...file, folderId: defaultFolderId, ...byId.get(file.id) }))
+  const withMetadata = (file: SavedFile) => ({ ...file, folderId: defaultFolderId, ...byId.get(file.id) })
+  const items = files.map(withMetadata)
   const selected = linkedSelection
     ? { ...linkedSelection.file, folderId: linkedSelection.chat.albumId, ...byId.get(linkedSelection.file.id) }
     : items.find((file) => file.id === selection)
@@ -950,9 +954,10 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   const uploaded = job?.transfer?.uploaded ?? 0
   const tags = [...new Set([...items.flatMap((file) => file.tags ?? []), ...(tagFilter ? [tagFilter] : [])])].sort()
   const term = search.trim().toLocaleLowerCase()
-  const visible = items.filter((file) => file.name.toLocaleLowerCase().includes(term) &&
+  const matchesFilters = (file: ReturnType<typeof withMetadata>) => file.name.toLocaleLowerCase().includes(term) &&
     (filter === 'all' || (filter === 'favorites' ? file.favorite : file.folderId === filter)) &&
-    (!tagFilter || file.tags?.includes(tagFilter)))
+    (!tagFilter || file.tags?.includes(tagFilter))
+  const visible = items.filter(matchesFilters)
   const media = visible.filter(isMedia)
   const documents = visible.filter((file) => !isMedia(file))
   const openFile = (file: SavedFile) => {
@@ -964,7 +969,48 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       return
     }
     setError('')
+    setPhotoNavigationMessage('')
     setSelection(file.id)
+  }
+  const photos = selected && !linkedSelection && fileKind(selected) === 'image'
+    ? media.filter(file => fileKind(file) === 'image') : []
+  const photoIndex = selected ? photos.findIndex(file => file.id === selected.id) : -1
+  const previousPhoto = photoIndex > 0 ? photos[photoIndex - 1] : undefined
+  const nextPhoto = photoIndex >= 0 ? photos[photoIndex + 1] : undefined
+
+  function openOlderPhoto() {
+    if (!client || !offset || pending.current) return
+    const request = new AbortController()
+    photoPageRequest.current = request
+    setPhotoNavigationMessage('Loading older photos…')
+    void run('Loading older photos…', 'Could not load older photos. Try Next photo again.', async () => {
+      let cursor: HistoryOffset | undefined = offset
+      const seenCursors = new Set<string>()
+      const seenFiles = new Set(files.map(file => file.id))
+      try {
+        while (cursor) {
+          const cursorKey = `${cursor.id}:${cursor.date}`
+          if (seenCursors.has(cursorKey)) { setOffset(undefined); break }
+          seenCursors.add(cursorKey)
+          const page = await client.page(cursor, archiveChat ?? sourcePeer, request.signal)
+          if (request.signal.aborted) return
+          setFiles(current => mergeFiles(current, page.files))
+          cursor = page.next
+          setOffset(cursor)
+          const next = mergeFiles([], page.files).find(file =>
+            !seenFiles.has(file.id) && fileKind(file) === 'image' && matchesFilters(withMetadata(file)))
+          if (next) { openFile(next); return }
+          for (const file of page.files) seenFiles.add(file.id)
+        }
+        setPhotoNavigationMessage('No older photos in this view.')
+      } catch (reason) {
+        if (request.signal.aborted) return
+        setPhotoNavigationMessage('Could not load older photos. Try Next photo again.')
+        throw reason
+      } finally {
+        if (photoPageRequest.current === request) photoPageRequest.current = null
+      }
+    })
   }
   const favorite = (file: SavedFile) => organize([file.id], (record) => ({ ...record, favorite: !record.favorite }))
 
@@ -1332,7 +1378,10 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       </div>
     </Modal>}
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
-      organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setLinkedSelection(undefined); setError('') }}
+      organizing={Boolean(busy)} organizeError={error} navigationMessage={photoNavigationMessage}
+      onClose={() => { photoPageRequest.current?.abort(); setPhotoNavigationMessage(''); setSelection(undefined); setLinkedSelection(undefined); setError('') }}
+      onPrevious={previousPhoto ? () => openFile(previousPhoto) : undefined}
+      onNext={nextPhoto ? () => openFile(nextPhoto) : photoIndex >= 0 && offset ? openOlderPhoto : undefined}
       onFavorite={() => organize([selected.id], (record) => ({ ...record, favorite: !record.favorite }), selectedDefaultFolder)}
       onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }), selectedDefaultFolder)}
       onTags={(input) => organize([selected.id], (record) => ({ ...record, tags: parseTags(input) }), selectedDefaultFolder)} />}

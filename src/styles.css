@@ -231,6 +231,10 @@ h1, h2, p { margin: 0; }
 .photo-dialog .dialog-body:not([hidden]) { border-top: 1px solid var(--line); }
 .photo-preview-status { display: grid; justify-items: center; gap: .55rem; }
 .photo-preview-status .button { margin-bottom: 1rem; }
+.media-stage .photo-navigation-message {
+  position: absolute; inset: auto 0 .65rem; width: fit-content; max-width: calc(100% - 1rem); margin-inline: auto;
+  padding: .45rem .75rem; border-radius: .55rem; color: white; background: #20172f;
+}
 .dialog-body > label, .dialog-body legend { color: var(--muted); font-size: .88rem; font-weight: 650; }
 .dialog-body > input, .move-control select { min-width: 0; min-height: 2.75rem; padding: .62rem .68rem; border: 1px solid var(--field-line); border-radius: .7rem; background: var(--surface); color: var(--text); }
 .dialog-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .53rem; margin-top: .3rem; }
@@ -250,6 +254,7 @@ h1, h2, p { margin: 0; }
 .viewer-arrow:hover { background: #20172f; }
 .viewer-arrow.previous { left: .65rem; }
 .viewer-arrow.next { right: .65rem; }
+@media (pointer: coarse) { .viewer-arrow { width: var(--touch-size); height: var(--touch-size); } }
 .preview.unavailable { display: grid; justify-items: center; align-content: center; gap: .55rem; min-height: 7rem; padding: .8rem; border-radius: .65rem; background: var(--rail); color: var(--muted); font-size: .875rem; text-align: center; }
 .pdf-preview { display: block; width: 100%; height: min(52dvh, 29rem); min-height: 8rem; border: 1px solid var(--line); border-radius: .65rem; }
 .detail-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .75rem; }

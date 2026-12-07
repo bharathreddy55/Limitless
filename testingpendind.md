@@ -1,6 +1,6 @@
 # Limitless manual testing
 
-- [ ] On desktop web and Android, open a Telegram image from an album. Confirm the image opens directly and the three-dot button reveals photo actions, including saving the original and editing tags. Close the menu and verify the preview stays open. Repeat with a large image that has a Telegram thumbnail.
+- [ ] On desktop web and Android, open a Telegram image from an album. Confirm the image opens directly and the three-dot button reveals photo actions, including saving the original and editing tags. Close the menu and verify the preview stays open. Use the on-screen arrows and desktop Left and Right keys to move between photos, including across an older-message page. Repeat with a large image that has a Telegram thumbnail.
 
 - [ ] On the protected Preview, compare a parent album’s photo total with its nested Telegram chats. Include an older photo and an image sent as a file. Add a photo and check that the parent, child, and home totals update. Confirm that documents and videos do not increase the photo count.
 

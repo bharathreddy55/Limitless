@@ -3,7 +3,7 @@ import { Album, ArrowLeft, ChevronDown, Files, HardDrive, Heart, Image, Images, 
 import { FileDetails, FolderForm, Settings } from './components'
 import { AlbumGrid, FileList, MediaGallery } from './Gallery'
 import { WorkspaceBoundary } from './telegram/WorkspaceBoundary'
-import { formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
+import { fileKind, formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
 import { addFiles, addFolder, loadLibrary, loadLocalFiles, putFile, putTheme, removeFile } from './storage'
 
 const SavedMessages = lazy(() => import('./telegram/TabWorkspace'))
@@ -214,9 +214,11 @@ export function App() {
   const showMedia = timelineView || Boolean(term)
   const media = showMedia ? visibleFiles.filter(isMedia) : []
   const documents = showMedia ? visibleFiles.filter((file) => !isMedia(file)) : visibleFiles
-  const mediaIndex = activeFile ? media.findIndex((file) => file.id === activeFile.id) : -1
-  const previous = mediaIndex > 0 ? media[mediaIndex - 1] : undefined
-  const next = mediaIndex >= 0 ? media[mediaIndex + 1] : undefined
+  const previewItems = activeFile && fileKind(activeFile) === 'image'
+    ? visibleFiles.filter(file => fileKind(file) === 'image') : media
+  const previewIndex = activeFile ? previewItems.findIndex(file => file.id === activeFile.id) : -1
+  const previous = previewIndex > 0 ? previewItems[previewIndex - 1] : undefined
+  const next = previewIndex >= 0 ? previewItems[previewIndex + 1] : undefined
   const openFile = (file: LibraryFile) => showDialog({ kind: 'file', id: file.id })
   const favorite = (file: LibraryFile) => updateFile({ ...file, favorite: !file.favorite })
   const totalBytes = files.reduce((sum, file) => sum + file.content.size, 0)
