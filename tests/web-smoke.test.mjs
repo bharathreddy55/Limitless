@@ -278,9 +278,18 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await first.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
       await checkReflow(first, 'Telegram albums')
       const sidebarNav = first.getByRole('navigation', { name: 'Telegram library' })
+      await first.locator('.telegram-album-grid').getByRole('button', { name: 'Trips', exact: true }).waitFor()
       for (const width of [1280, 320]) {
-        await first.setViewportSize({ width, height: 800 })
-        await first.getByRole('button', { name: 'Hide sidebar' }).click()
+        await first.setViewportSize({ width, height: 420 })
+        await first.evaluate(() => window.scrollTo(0, 0))
+        const hideSidebar = first.getByRole('button', { name: 'Hide sidebar' })
+        const before = await sidebarNav.boundingBox()
+        const toggleBefore = await hideSidebar.boundingBox()
+        await first.evaluate(() => window.scrollTo(0, 250))
+        assert.ok(await first.evaluate(() => window.scrollY > 0))
+        assert.equal((await sidebarNav.boundingBox()).y, before.y)
+        assert.equal((await hideSidebar.boundingBox()).y, toggleBefore.y)
+        await hideSidebar.click()
         await sidebarNav.waitFor({ state: 'hidden' })
         const show = first.getByRole('button', { name: 'Show sidebar' })
         assert.equal(await show.getAttribute('aria-expanded'), 'false')
@@ -291,6 +300,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.equal(await first.getByRole('button', { name: 'Hide sidebar' }).getAttribute('aria-expanded'), 'true')
       }
       await first.setViewportSize({ width: 1280, height: 800 })
+      await first.evaluate(() => window.scrollTo(0, 0))
       const albumCard = name => first.locator('.telegram-album-grid').getByRole('button', { name, exact: true })
       const goBack = async parent => {
         const back = first.getByRole('button', { name: 'Back to ' + parent, exact: true })
