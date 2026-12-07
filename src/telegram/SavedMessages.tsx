@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, HardDrive, ImagePlus, Images, Infinity, LockKeyhole, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, SlidersHorizontal, X } from 'lucide-react'
 import { DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
@@ -119,7 +119,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     return () => preference.removeEventListener('change', update)
   }, [theme])
   const dark = theme === 'system' ? systemDark : theme === 'dark'
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(() => !matchMedia('(max-width: 790px)').matches)
   const sidebarId = useId()
   const session = useRef<SavedSession | null>(null)
   const pending = useRef(false)
@@ -1199,6 +1199,11 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   const sidebarAction = sidebarOpen ? 'Hide sidebar' : 'Show sidebar'
   const currentChat = archiveChat ?? sourcePeer
   const currentPhotoCount = currentChat && photoCounts.get(currentChat.chatId)
+  const libraryLinks = [
+    { label: 'Albums', shortcut: 'Open albums', icon: FolderOpen, current: sourceId !== '', open: () => openAlbums(null) },
+    { label: 'Saved Messages', shortcut: 'Open Saved Messages', icon: Bookmark, current: sourceId === '', open: () => changeSource('') },
+    { label: 'Search linked chats', shortcut: 'Find linked files', icon: Search, current: false, open: () => setLinkedSearch(true) },
+  ]
 
   async function updateDeletedAlbum(item: DeletedTelegramAlbum, deleted: boolean) {
     const client = session.current
@@ -1224,20 +1229,28 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       </button>
       <div className="brand"><span className="brand-icon"><Infinity size={21} aria-hidden="true" /></span> Limitless</div>
     </header>
+    <nav aria-label="Quick navigation" className="telegram-shortcuts">
+      {libraryLinks.map(({ shortcut, icon: Icon, current, open }) => <button key={shortcut} className="icon-button"
+        type="button" aria-label={shortcut} title={shortcut} aria-current={current ? 'page' : undefined}
+        disabled={navigationDisabled} onClick={open}><Icon size={19} aria-hidden="true" /></button>)}
+      <button className="icon-button telegram-shortcut-device" type="button" aria-label="Open local library" title="Open local library"
+        onClick={onBack}><HardDrive size={19} aria-hidden="true" /></button>
+    </nav>
     <aside id={sidebarId} className="telegram-sidebar" hidden={!sidebarOpen}>
-      <nav aria-label="Telegram library" className="telegram-sidebar-nav">
-        <button type="button" aria-current={sourceId !== '' ? 'page' : undefined} disabled={navigationDisabled}
-          onClick={() => openAlbums(null)}><FolderOpen size={18} aria-hidden="true" /> Albums</button>
-        <button type="button" aria-current={sourceId === '' ? 'page' : undefined} disabled={navigationDisabled}
-          onClick={() => changeSource('')}><Bookmark size={18} aria-hidden="true" /> Saved Messages</button>
-        <button type="button" disabled={navigationDisabled} onClick={() => setLinkedSearch(true)}>
-          <Search size={18} aria-hidden="true" /> Search linked chats
-        </button>
-      </nav>
+      <div className="telegram-sidebar-library">
+        <h2 className="telegram-sidebar-label">Library</h2>
+        <nav aria-label="Telegram library" className="telegram-sidebar-nav">
+          {libraryLinks.map(({ label, icon: Icon, current, open }) => <button key={label} type="button"
+            aria-current={current ? 'page' : undefined} disabled={navigationDisabled} onClick={open}>
+            <Icon size={18} aria-hidden="true" /> {label}
+          </button>)}
+        </nav>
+      </div>
       <div className="telegram-sidebar-account">
+        <h2 className="telegram-sidebar-label">Preferences</h2>
         {themeToggle}
-        <button type="button" onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> Local library</button>
-        <button type="button" disabled={navigationDisabled} onClick={signOut}><X size={18} aria-hidden="true" /> Sign out</button>
+        <button type="button" onClick={onBack}><HardDrive size={18} aria-hidden="true" /> Local library</button>
+        <button type="button" disabled={navigationDisabled} onClick={signOut}><LogOut size={18} aria-hidden="true" /> Sign out</button>
       </div>
     </aside>
     <div ref={contentPane} className="telegram-main" role="region" aria-label="Telegram content" tabIndex={0}>

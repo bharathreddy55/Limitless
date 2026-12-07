@@ -87,7 +87,7 @@ Use **Select images** in an album to choose multiple photos. **Generate ZIP** pa
 
 Open an album and choose **Add cover** to pick an image. Limitless crops it to a landscape thumbnail and displays it on the album card and in the album header. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
 
-Use the icon beside the **Limitless** logo to hide or show the sidebar. The sidebar includes **Albums**, **Saved Messages**, **Search linked chats**, and **Local library**. The **Dark mode** switch is available in the sidebar and on the sign-in screen. Turn it off for light mode. Limitless remembers your choice in the current browser or app.
+The shortcut rail stays visible while albums and photos scroll. Use it to open **Albums**, **Saved Messages**, **Search linked chats**, or **Local library**. The icon beside the **Limitless** logo opens or closes the labeled sidebar. On phones, the shortcuts run across the top and the labeled sidebar starts closed. The **Dark mode** switch lives in the sidebar and on the sign-in screen. Limitless remembers your theme choice in the current browser or app.
 
 ### Use Saved Messages in Limitless
 
