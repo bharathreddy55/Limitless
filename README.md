@@ -85,7 +85,7 @@ Use **Move to Deleted albums** inside a Telegram album to remove it and its desc
 
 Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selection from Telegram** asks for confirmation. For one photo, open the preview and choose **Delete image from Telegram** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.
 
-Open an album and choose **Add cover** to pick an image. Limitless fits the full image on the album card and in the album header. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
+Open an album and choose **Add cover** to pick an image. Limitless centers the image and crops it to fill the card or header. The saved cover keeps its aspect ratio. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
 
 The shortcut rail stays visible while albums and photos scroll. Use it to open **Albums**, **Saved Messages**, **Search linked chats**, or **Local library**. The toggle to the right of the **Limitless** name closes the labeled sidebar. Use the toggle at the top of the rail to reopen it. On phones, the shortcuts run across the top and the labeled sidebar starts closed. The **Dark mode** switch lives in the sidebar and on the sign-in screen. Limitless remembers your theme choice in the current browser or app.
 

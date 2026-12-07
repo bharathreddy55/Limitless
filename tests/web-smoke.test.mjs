@@ -388,7 +388,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
           await first.getByRole('button', { name: 'Change cover', exact: true }).waitFor()
           const scale = Math.min(1, 768 / Math.max(width, height))
           assert.deepEqual(await coverDimensions(first.locator('.saved-heading-icon img')),
-            [Math.round(width * scale), Math.round(height * scale), 'contain'])
+            [Math.round(width * scale), Math.round(height * scale), 'cover'])
         }
         await first.getByRole('button', { name: 'New album', exact: true }).click()
         await first.getByLabel('Album name').fill('2026')
@@ -398,7 +398,15 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.equal(await albumCard('2026').count(), 1)
         await albumCard('2026').getByText('1 child album · 412 photos', { exact: true }).waitFor()
         await first.waitForFunction(() => document.querySelector('[data-testid="album-photo-summary"]')?.textContent === '5 albums · About 431 photos')
-        assert.deepEqual(await coverDimensions(albumCard('2026').locator('img')), [288, 768, 'contain'])
+        const portraitCover = albumCard('2026').locator('img')
+        assert.deepEqual(await coverDimensions(portraitCover), [288, 768, 'cover'])
+        await first.setViewportSize({ width: 390, height: 780 })
+        assert.ok(await portraitCover.evaluate(image => {
+          const frame = image.parentElement.getBoundingClientRect()
+          const photo = image.getBoundingClientRect()
+          return frame.width === photo.width && frame.height === photo.height
+        }))
+        await first.setViewportSize({ width: 1280, height: 800 })
         const origins = first.getByRole('group', { name: 'Album origin' })
         await origins.getByRole('button', { name: 'Created here', exact: true }).click()
         assert.equal(await albumCard('2026').count(), 1)
@@ -448,7 +456,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.ok(await first.getByRole('group', { name: 'Workspace actions' }).getByText('Account', { exact: true }).isVisible())
         await addCover(1024, 384)
         await goBack('November')
-        assert.deepEqual(await coverDimensions(albumCard('Kotitheerdham Temple').locator('img')), [768, 288, 'contain'])
+        assert.deepEqual(await coverDimensions(albumCard('Kotitheerdham Temple').locator('img')), [768, 288, 'cover'])
         await albumCard('Kotitheerdham Temple').click()
         const albumPath = first.getByRole('navigation', { name: 'Album path' })
         await albumPath.getByRole('button', { name: '2026', exact: true }).click()

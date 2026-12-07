@@ -59,7 +59,7 @@
 .telegram-album-card:not(:disabled):hover, .telegram-chat-card:not(:disabled):hover { border-color: var(--focus); }
 .telegram-album-cover { display: grid; place-items: center; min-height: 5.5rem; border-radius: .75rem; }
 .telegram-album-cover, .saved-heading-icon, .saved-transfer-icon { position: relative; overflow: hidden; }
-.album-cover-image { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.album-cover-image { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .telegram-album-label, .telegram-chat-card { display: flex; align-items: center; gap: .65rem; }
 .telegram-album-label { padding: .65rem .16rem .2rem; }
 .telegram-album-label > span, .telegram-chat-card > span:nth-child(2) { flex: 1; min-width: 0; }

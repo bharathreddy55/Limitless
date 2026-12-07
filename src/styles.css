@@ -141,7 +141,7 @@ h1, h2, p { margin: 0; }
 }
 .media-open[aria-pressed="true"] { outline: 3px solid var(--focus); outline-offset: -3px; }
 .media-open img { width: 100%; height: 100%; object-fit: cover; }
-.album-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.album-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .media-open img { position: absolute; inset: 0; transition: scale 150ms ease; }
 .media-open:hover img { scale: 1.035; }
 .tile-name {
