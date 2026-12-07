@@ -5,14 +5,85 @@ type Store = typeof stores[number]
 
 let database: Promise<IDBDatabase> | undefined
 
+type AccountFolder = { account: number; id: string; folder: Folder }
+
+function migrateFolders(tx: IDBTransaction) {
+  const local = tx.objectStore('folders')
+  const owned = tx.objectStore('telegramFolders')
+  const rows = local.getAll()
+  const accountRefs = new Map<number, Set<string>>()
+  const localRefs = new Set(sampleFolders.map(folder => folder.id))
+  let pending = 3
+
+  function finish() {
+    if (--pending > 0) return
+    const folders: Folder[] = rows.result
+    const lookup = new Map(folders.map(folder => [folder.id, folder]))
+    function addAncestors(ids: Iterable<string>, scoped: Set<string>) {
+      for (const id of ids) {
+        let folder = lookup.get(id)
+        while (folder && !scoped.has(folder.id)) {
+          scoped.add(folder.id)
+          folder = lookup.get(folder.parentId ?? '')
+        }
+      }
+    }
+    const telegramIds = new Set<string>()
+    for (const [account, references] of accountRefs) {
+      const scoped = new Set<string>()
+      addAncestors(references, scoped)
+      for (const id of scoped) {
+        owned.add({ account, id, folder: lookup.get(id)! } satisfies AccountFolder)
+        telegramIds.add(id)
+      }
+    }
+    const localIds = new Set<string>()
+    addAncestors(folders.filter(folder => !telegramIds.has(folder.id) || localRefs.has(folder.id)).map(folder => folder.id), localIds)
+    for (const id of telegramIds) {
+      if (!localIds.has(id)) local.delete(id)
+    }
+  }
+
+  rows.onsuccess = finish
+  const files = tx.objectStore('files').openCursor()
+  files.onsuccess = () => {
+    const cursor = files.result
+    if (!cursor) { finish(); return }
+    const file: LibraryFile = cursor.value
+    if (file.folderId) localRefs.add(file.folderId)
+    cursor.continue()
+  }
+  const preferences = tx.objectStore('preferences').openCursor()
+  preferences.onsuccess = () => {
+    const cursor = preferences.result
+    if (!cursor) { finish(); return }
+    const key = typeof cursor.key === 'string' ? /^(telegram|telegram-album|telegram-subgroup):(\d+):/.exec(cursor.key) : null
+    if (key) {
+      const account = Number(key[2])
+      const folderId = key[1] === 'telegram-album' ? cursor.value
+        : key[1] === 'telegram-subgroup' ? cursor.value?.albumId : cursor.value?.folderId
+      if (Number.isSafeInteger(account) && account > 0 && typeof folderId === 'string') {
+        const ids = accountRefs.get(account) ?? new Set<string>()
+        ids.add(folderId)
+        accountRefs.set(account, ids)
+      }
+    }
+    cursor.continue()
+  }
+}
+
 function openDatabase() {
   if (!database) {
     database = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('limitless-library', 1)
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore('files', { keyPath: 'id' })
-        request.result.createObjectStore('folders', { keyPath: 'id' })
-        request.result.createObjectStore('preferences')
+      const request = indexedDB.open('limitless-library', 2)
+      request.onupgradeneeded = event => {
+        if (event.oldVersion === 0) {
+          request.result.createObjectStore('files', { keyPath: 'id' })
+          request.result.createObjectStore('folders', { keyPath: 'id' })
+          request.result.createObjectStore('preferences')
+        }
+        request.result.createObjectStore('telegramFolders', { keyPath: ['account', 'id'] }).createIndex('account', 'account')
+        if (event.oldVersion === 1) migrateFolders(request.transaction!)
       }
       request.onsuccess = () => {
         request.result.onversionchange = () => request.result.close()
@@ -96,9 +167,9 @@ export const removeFiles = (ids: string[]) => write('files', store => ids.forEac
 export const removeFile = (id: string) => removeFiles([id])
 const albumNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-export async function addFolder(folder: Folder, telegramAccount?: number) {
+export async function addFolder(folder: Folder) {
   const db = await openDatabase()
-  const tx = db.transaction(telegramAccount === undefined ? ['folders'] : ['folders', 'preferences'], 'readwrite')
+  const tx = db.transaction('folders', 'readwrite')
   const done = committed(tx)
   const folders = tx.objectStore('folders')
   const existing = folders.getAll()
@@ -108,7 +179,6 @@ export async function addFolder(folder: Folder, telegramAccount?: number) {
     if (siblings.some((item) => (item.parentId ?? null) === (folder.parentId ?? null)
       && albumNameOrder.compare(item.name, folder.name) === 0)) return
     folders.add(folder)
-    if (telegramAccount !== undefined) tx.objectStore('preferences').add(folder.id, albumPrefix(telegramAccount) + folder.id)
     added = true
   }
   await done
@@ -116,13 +186,14 @@ export async function addFolder(folder: Folder, telegramAccount?: number) {
 }
 export async function createTelegramAlbum(account: number, parentId: string | null, ancestors: string[], name: string) {
   const db = await openDatabase()
-  const tx = db.transaction(['folders', 'preferences'], 'readwrite')
+  const tx = db.transaction(['telegramFolders', 'preferences'], 'readwrite')
   const done = committed(tx)
-  const store = tx.objectStore('folders')
-  const request = store.getAll()
+  const store = tx.objectStore('telegramFolders')
+  const request = store.index('account').getAll(account)
   const path: Folder[] = []
   request.onsuccess = () => {
-    const folders: Folder[] = request.result
+    const folders = (request.result as AccountFolder[]).map(row => row.folder)
+    if (parentId && !folders.some(folder => folder.id === parentId)) return
     const sibling = (label: string) => folders.find(folder => (folder.parentId ?? null) === parentId && albumNameOrder.compare(folder.name, label) === 0)
     const missing: Folder[] = []
     for (const label of ancestors) {
@@ -135,7 +206,7 @@ export async function createTelegramAlbum(account: number, parentId: string | nu
     if (sibling(name)) { path.length = 0; return }
     const child = makeFolder(name, folders.length + missing.length, parentId)
     path.push(child)
-    for (const folder of [...missing, child]) store.add(folder)
+    for (const folder of [...missing, child]) store.add({ account, id: folder.id, folder } satisfies AccountFolder)
     for (const folder of path) tx.objectStore('preferences').put(folder.id, albumPrefix(account) + folder.id)
   }
   await done
@@ -217,8 +288,20 @@ const subgroupKey = (account: number, group: Pick<TelegramSubgroup, 'albumId' | 
 
 export const readTelegramSubgroups = (account: number) => readPreferences<TelegramSubgroup>(subgroupPrefix(account))
 
-export const addTelegramSubgroup = (account: number, group: TelegramSubgroup) =>
-  write('preferences', (store) => store.add(group, subgroupKey(account, group)))
+export async function addTelegramSubgroup(account: number, group: TelegramSubgroup) {
+  const db = await openDatabase()
+  const tx = db.transaction(['telegramFolders', 'preferences'], 'readwrite')
+  const done = committed(tx)
+  const folder = tx.objectStore('telegramFolders').getKey([account, group.albumId])
+  folder.onsuccess = () => {
+    if (folder.result === undefined) tx.abort()
+    else tx.objectStore('preferences').add(group, subgroupKey(account, group))
+  }
+  await done.catch(error => {
+    if (folder.readyState === 'done' && !folder.error && folder.result === undefined) throw new Error('Choose an album owned by this Telegram account.')
+    throw error
+  })
+}
 
 export async function replaceTelegramSubgroup(account: number, before: TelegramSubgroup, next: TelegramSubgroup) {
   const db = await openDatabase()
@@ -238,12 +321,14 @@ export async function replaceTelegramSubgroup(account: number, before: TelegramS
   return replaced
 }
 
-export async function updateTelegramMetadata(ids: string[], defaultFolderId: string | null,
+export async function updateTelegramMetadata(account: number, ids: string[], defaultFolderId: string | null,
   change: (previous: TelegramMetadata) => TelegramMetadata) {
+  if (ids.some(id => !telegramMessageLocation(account, id))) throw new Error('These files belong to a different Telegram account.')
   const db = await openDatabase()
-  const tx = db.transaction('preferences', 'readwrite')
+  const tx = db.transaction(['telegramFolders', 'preferences'], 'readwrite')
   const done = committed(tx)
   const store = tx.objectStore('preferences')
+  const folders = tx.objectStore('telegramFolders')
   const updated: TelegramMetadata[] = []
   let failure: unknown
   for (const id of new Set(ids)) {
@@ -251,8 +336,19 @@ export async function updateTelegramMetadata(ids: string[], defaultFolderId: str
     lookup.onsuccess = () => {
       try {
         const record = change({ id, folderId: defaultFolderId, favorite: false, ...lookup.result })
-        store.put(record, id)
-        updated.push(record)
+        const save = () => {
+          store.put(record, id)
+          updated.push(record)
+        }
+        if (record.folderId === null) { save(); return }
+        const folder = folders.getKey([account, record.folderId])
+        folder.onsuccess = () => {
+          if (folder.result !== undefined) save()
+          else {
+            failure = new Error('Choose an album owned by this Telegram account.')
+            tx.abort()
+          }
+        }
       } catch (error) {
         failure = error
         tx.abort()
@@ -266,7 +362,7 @@ export async function updateTelegramMetadata(ids: string[], defaultFolderId: str
 function readIndexStores(tx: IDBTransaction, account: number) {
   const prefs = tx.objectStore('preferences')
   return {
-    folders: tx.objectStore('folders').getAll(),
+    folders: tx.objectStore('telegramFolders').index('account').getAll(account) as IDBRequest<AccountFolder[]>,
     albumIds: prefs.getAll(range(albumPrefix(account))),
     metadata: prefs.getAll(range(metadataPrefix(account))),
     subgroups: prefs.getAll(range(subgroupPrefix(account))),
@@ -275,27 +371,28 @@ function readIndexStores(tx: IDBTransaction, account: number) {
 
 export async function readTelegramIndex(account: number): Promise<TelegramIndexData> {
   const db = await openDatabase()
-  const tx = db.transaction(['folders', 'preferences'])
+  const tx = db.transaction(['telegramFolders', 'preferences'])
   const done = committed(tx)
   const rows = readIndexStores(tx, account)
   await done
-  return { folders: rows.folders.result, albumIds: rows.albumIds.result, metadata: rows.metadata.result, subgroups: rows.subgroups.result }
+  return { folders: rows.folders.result.map(row => row.folder), albumIds: rows.albumIds.result, metadata: rows.metadata.result, subgroups: rows.subgroups.result }
 }
 
 export async function restoreTelegramIndex(account: number, backup: TelegramIndexData) {
   const db = await openDatabase()
-  const tx = db.transaction(['folders', 'preferences'], 'readwrite')
+  const tx = db.transaction(['telegramFolders', 'preferences'], 'readwrite')
   const done = committed(tx)
   const rows = readIndexStores(tx, account)
   const prefs = tx.objectStore('preferences')
-  const folderStore = tx.objectStore('folders')
+  const folderStore = tx.objectStore('telegramFolders')
   const addedFolders: Folder[] = []
   let importedCount = 0
 
   rows.subgroups.onsuccess = () => {
-    const folderIds = new Set<string>(rows.folders.result.map((folder: Folder) => folder.id))
+    const folders = rows.folders.result.map(row => row.folder)
+    const folderIds = new Set(folders.map(folder => folder.id))
     const folderKey = (folder: Folder) => JSON.stringify([folder.parentId ?? null, folder.name.toLowerCase()])
-    const knownFolders = new Map<string, Folder>(rows.folders.result.map((folder: Folder) => [folderKey(folder), folder]))
+    const knownFolders = new Map(folders.map(folder => [folderKey(folder), folder]))
     const remap = new Map<string, string>()
     for (const original of backup.folders) {
       const folder = { ...original, parentId: original.parentId ? remap.get(original.parentId)! : null }
@@ -309,7 +406,7 @@ export async function restoreTelegramIndex(account: number, backup: TelegramInde
       folderIds.add(folder.id)
       knownFolders.set(key, folder)
       remap.set(original.id, folder.id)
-      folderStore.add(folder)
+      folderStore.add({ account, id: folder.id, folder } satisfies AccountFolder)
       addedFolders.push(folder)
     }
     for (const id of backup.albumIds) {

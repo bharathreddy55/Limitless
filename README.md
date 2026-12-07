@@ -97,6 +97,8 @@ Open the main app, choose your country code, and enter your Telegram phone numbe
 
 Telegram stores the connected files. The local library’s albums are available on this device, and Telegram file assignments, favorites, tags, and subgroup links are scoped to the signed-in Telegram account. If you end the Limitless session from Telegram, **Refresh** or **Reconnect** returns the app to sign-in once Telegram reports that the session ended.
 
+Telegram albums and local albums have separate storage. On the first open after upgrading, Limitless moves previously linked folders into their Telegram account and preserves the folders used by local files. The updated browser database uses version 2. For a rollback to a version 1 build, use a separate browser profile and restore an organization backup there.
+
 Use **Choose files** to stage one or more files for the current Telegram chat. During review, edit each filename, use **Add more files** to extend the batch, or select **Remove** beside a file to leave it out. Select **Send** to upload the files one at a time. Limitless sends each file with the name you entered and keeps its original contents. If an upload stops, retry the current file while the workspace is open. Files already confirmed stay in Telegram. Use **Load older messages** to browse additional pages.
 
 Album and favorite changes are saved in this browser for the connected account. The file stays in its original Telegram chat. To download a file, open it, choose **Download**, then **Save file**. Browser downloads are capped at 100 MiB and previews at 16 MiB. Use **Sign out** in the sidebar to end the Telegram session across open Limitless tabs at the same address in that browser profile.

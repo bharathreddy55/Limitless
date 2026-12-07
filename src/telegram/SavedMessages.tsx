@@ -99,13 +99,11 @@ function UploadFilename({ job, label, disabled, onChange }: {
   </div>
 }
 
-export default function SavedMessages({ folders: storedFolders, theme, onTheme, themePending, onBack, onFoldersChanged, sharedLogin, onTabLogin }: {
-  folders: Folder[]
+export default function SavedMessages({ theme, onTheme, themePending, onBack, sharedLogin, onTabLogin }: {
   theme: Theme
   onTheme: (theme: Theme) => void
   themePending: boolean
   onBack: () => void
-  onFoldersChanged: (folders: Folder[]) => void
   sharedLogin?: TabLogin | null
   onTabLogin?: (login: TabLogin | null) => void
 }) {
@@ -143,6 +141,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   const [files, setFiles] = useState<SavedFile[]>([])
   const [metadata, setMetadata] = useState<TelegramMetadata[]>([])
   const [storedGroups, setGroups] = useState<TelegramSubgroup[]>([])
+  const [storedFolders, setStoredFolders] = useState<Folder[]>([])
   const [sourceId, setSourceId] = useState<string>()
   const [albumId, setAlbumId] = useState<string | null>(null)
   const [albumIds, setAlbumIds] = useState<string[]>([])
@@ -335,7 +334,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   async function refreshOrganization(account: number) {
     const [index, albumCovers, deleted] = await Promise.all([readTelegramIndex(account), readTelegramCovers(account), readDeletedTelegramAlbums(account)])
     if (!alive.current) return index
-    onFoldersChanged(index.folders)
+    setStoredFolders(index.folders)
     setAlbumIds(index.albumIds)
     setMetadata(index.metadata)
     setGroups(index.subgroups)
@@ -476,6 +475,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     setFiles([])
     setMetadata([])
     setGroups([])
+    setStoredFolders([])
     setSourceId(undefined)
     setAlbumId(null)
     setAlbumIds([])
@@ -623,7 +623,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       const path = await createTelegramAlbum(client.accountId, archiveChat ? null : albumId, ancestors, name)
       const folder = path.at(-1)
       if (!folder) throw new TelegramError('An album with that name already exists here.')
-      onFoldersChanged(path)
+      setStoredFolders(current => [...new Map([...current, ...path].map(item => [item.id, item])).values()])
       setAlbumIds(ids => [...new Set([...ids, ...path.map(item => item.id)])])
       setCreatingAlbum(false)
       navigateAlbum(folder.id)
@@ -702,9 +702,10 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   }
 
   function organize(ids: string[], change: (record: TelegramMetadata) => TelegramMetadata, folderId = defaultFolderId) {
-    if (!ids.length) return
+    const client = session.current
+    if (!client || !ids.length) return
     void run('Saving in Limitless…', 'Could not save these organization changes.', async () => {
-      const records = await updateTelegramMetadata(ids, folderId, change)
+      const records = await updateTelegramMetadata(client.accountId, ids, folderId, change)
       const updated = new Set(records.map((record) => record.id))
       setMetadata((previous) => [...previous.filter((item) => !updated.has(item.id)), ...records])
       if (batch) setNotice(`Updated ${records.length} selected files.`)
