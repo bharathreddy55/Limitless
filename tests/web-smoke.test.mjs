@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 
 test('web and native sign-in and narrow-screen library controls remain usable', { timeout: 90000 }, async () => {
-  const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, strictPort: true } })
+  const deployment = JSON.parse(await readFile('vercel.json', 'utf8'))
+  const headers = Object.fromEntries(deployment.headers[0].headers.map(({ key, value }) => [key, value]))
+  const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, strictPort: true, headers } })
   try {
     const { port } = server.httpServer.address()
     const origin = `http://127.0.0.1:${port}`
