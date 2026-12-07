@@ -2,6 +2,8 @@
 
 ## Current-build release checks
 
+- [ ] **Album organization on web and Android** · Move two disposable images from a child album to another parent or nested album. Compare the destination downloads by SHA-256 and check the originals are gone only after successful moves. Check favorites and tags. Interrupt a move and verify any unconfirmed source is kept. Move and rename a nested Telegram album with a cover and a child, then reopen Limitless and confirm the new path, cover, files, and Telegram chat titles.
+
 Record the exact Preview commit or Android build before testing. Preserve historical results separately.
 
 - [ ] **Protected web Preview** · In a disposable profile, sign in to account A, create a disposable album, sign out, and sign in to account B. Check album search, archived imports, and the new-album parent picker for isolation. Sign back in to A and confirm that its album still exists.

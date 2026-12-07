@@ -36,6 +36,8 @@ export type ResumableDownload = {
 }
 
 const emptyDownload = (): DownloadBuffer => ({ parts: [], received: 0 })
+const sameImage = (left: SavedFile, right: SavedFile) =>
+  left.media.raw._ === right.media.raw._ && String(left.media.raw.id) === String(right.media.raw.id)
 
 export function newUploadId(): UploadId {
   const [low, high] = crypto.getRandomValues(new Int32Array(2))
@@ -244,6 +246,45 @@ export async function createSavedSession() {
 
     async archiveSubgroup(source: TelegramChatAddress) {
       await client.archiveChats(await inputPeer(source))
+    },
+
+    async renameAlbumChat(source: Exclude<FileSource, null>, title: string) {
+      await client.setChatTitle(await inputPeer(source), title)
+    },
+
+    async copyAlbumImage(file: SavedFile, destination: Exclude<FileSource, null>, claim: () => Promise<void>) {
+      checkAccount(file)
+      const source = await inputPeer(file.source)
+      const [message] = await client.getMessages(source, [file.messageId])
+      const current = message && savedFile(connection.accountId, message, file.source)
+      if (!current || fileKind(current) !== 'image' || !sameImage(current, file)) {
+        throw new TelegramError('The original image changed. Refresh the album and select it again.')
+      }
+      const toChatId = await inputPeer(destination)
+      await claim()
+      const forwarded = await client.forwardMessagesById({
+        fromChatId: source, toChatId, messages: [file.messageId], noAuthor: true, silent: true,
+      })
+      const copy = forwarded.map(item => savedFile(connection.accountId, item, destination)).find(item => item && sameImage(item, current))
+      if (!copy) {
+        throw new TelegramError('Telegram did not confirm the same image in the destination. Check the destination before trying again.')
+      }
+      return copy
+    },
+
+    async findAlbumImageCopy(file: SavedFile, destination: Exclude<FileSource, null>) {
+      checkAccount(file)
+      const messages = await client.getHistory(await inputPeer(destination), { limit: PAGE_SIZE })
+      return messages.map(message => savedFile(connection.accountId, message, destination)).find(item => item && sameImage(item, file))
+    },
+
+    async verifyAlbumImageCopy(file: SavedFile, destination: Exclude<FileSource, null>, messageId: number) {
+      checkAccount(file)
+      const [message] = await client.getMessages(await inputPeer(destination), [messageId])
+      const copy = message && savedFile(connection.accountId, message, destination)
+      if (!copy || !sameImage(copy, file)) {
+        throw new TelegramError('The destination copy is unavailable. The original image was kept.')
+      }
     },
 
     async uploadEncryptedIndex(file: File, id: UploadId) {

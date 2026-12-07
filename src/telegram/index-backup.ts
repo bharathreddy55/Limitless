@@ -138,7 +138,7 @@ function readIndex(value: unknown, accountId: number): TelegramIndexData {
     const file = record(item)
     const key = nonempty(file.id, 128)
     const location = telegramMessageLocation(accountId, key)
-    if (!location || (location.chatId !== null && !chatIds.has(location.chatId)) || fileIds.has(key) || typeof file.favorite !== 'boolean') return invalid()
+    if (!location || fileIds.has(key) || typeof file.favorite !== 'boolean') return invalid()
     fileIds.add(key)
     const tags = file.tags === undefined ? [] : list(file.tags).map((tag) => nonempty(tag, 32))
     if (tags.length > 20 || tags.some((tag) => tag.includes(','))) return invalid()

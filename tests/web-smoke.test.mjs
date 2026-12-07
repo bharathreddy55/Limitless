@@ -182,6 +182,34 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await confirmImages.getByRole('button', { name: 'Delete 2 images', exact: true }).click()
         await desktop.getByRole('button', { name: 'Open Alpine autumn.jpg', exact: true }).waitFor()
         assert.equal(await desktop.getByRole('button', { name: 'Open Dolomites.jpg', exact: true }).count(), 0)
+        await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
+        await desktop.getByRole('button', { name: /^Documents\b/ }).click()
+        await desktop.getByRole('button', { name: 'New child album', exact: true }).click()
+        await desktop.getByLabel('Album name').fill('Move destination')
+        await desktop.getByRole('button', { name: 'Create album', exact: true }).click()
+        await desktop.getByRole('heading', { name: 'Move destination', exact: true }).waitFor()
+        await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
+        await desktop.getByRole('button', { name: /Into the mountains/ }).click()
+        await desktop.getByRole('button', { name: 'Select images', exact: true }).click()
+        await desktop.getByRole('button', { name: 'Select Alpine autumn.jpg', exact: true }).click()
+        await desktop.getByRole('button', { name: 'Move selected images', exact: true }).click()
+        await desktop.getByLabel('Destination album').selectOption({ label: 'Documents / Move destination' })
+        await desktop.getByRole('button', { name: 'Move images', exact: true }).click()
+        await desktop.getByRole('status').filter({ hasText: 'Moved 1 image.' }).waitFor()
+        await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
+        await desktop.getByRole('button', { name: /^Documents\b/ }).click()
+        await desktop.getByRole('button', { name: /^Move destination\b/ }).click()
+        await desktop.getByRole('button', { name: 'Open Alpine autumn.jpg', exact: true }).waitFor()
+        await desktop.getByRole('button', { name: 'Rename album', exact: true }).click()
+        await desktop.getByLabel('Album name').fill('Relocated photos')
+        await desktop.getByRole('button', { name: 'Save name', exact: true }).click()
+        await desktop.getByRole('heading', { name: 'Relocated photos', exact: true }).waitFor()
+        await desktop.getByRole('button', { name: 'Move album', exact: true }).click()
+        await desktop.getByLabel('Destination album').selectOption({ label: 'Into the mountains' })
+        await desktop.getByRole('dialog', { name: 'Move album' }).getByRole('button', { name: 'Move album', exact: true }).click()
+        await desktop.getByRole('button', { name: 'Into the mountains', exact: true }).click()
+        await desktop.getByRole('button', { name: /^Relocated photos\b/ }).click()
+        await desktop.getByRole('button', { name: 'Open Alpine autumn.jpg', exact: true }).waitFor()
         await desktop.getByRole('button', { name: 'Telegram', exact: true }).click()
         await desktop.getByRole('heading', { name: 'Sign in to Limitless' }).waitFor()
 
@@ -249,10 +277,15 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
             async exportSession() { return 'fixture-session' }
             async importSession(value) { if (value !== 'fixture-session') throw Error('Wrong session') }
             async getMe() { return {id:17} }
+          async setChatTitle(peer, title) {
+            window.archiveTitles ??= {}
+            window.archiveTitles[peer.chatId ?? peer.channelId] = title
+          }
             async *iterDialogs({archived}) {
               if (archived !== 'only') throw Error('Archive filter missing')
               yield {peer:{type:'user',displayName:'Personal conversation'}}
-              for (const [id, title] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group'],[37,'Kotitheerdham Temple:NOVEMBER::2026::tgstorage'],[38,'Prasanna:Nandu::::tgstorage ']]) {
+              for (const [id, original] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group'],[37,'Kotitheerdham Temple:NOVEMBER::2026::tgstorage'],[38,'Prasanna:Nandu::::tgstorage ']]) {
+                const title = window.archiveTitles?.[id] ?? original
                 if (id === 34 && window.unarchivedTrip) continue
                 if (id === 38) {
                   yield {peer:{type:'chat',id:-1000000000038,displayName:title,raw:{_:'channel',id},isMin:true}}
@@ -373,6 +406,15 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await first.goForward()
         await first.getByRole('heading', { name: 'Kotitheerdham Temple', exact: true, level: 1 }).waitFor()
         await first.getByRole('heading', { name: 'No files on this page' }).waitFor()
+        await first.getByRole('button', { name: 'Rename album', exact: true }).click()
+        await first.getByLabel('Album name').fill('Temple walkthrough')
+        await first.getByRole('button', { name: 'Save name', exact: true }).click()
+        await first.getByRole('heading', { name: 'Temple walkthrough', exact: true, level: 1 }).waitFor()
+        assert.equal(await first.evaluate(() => window.archiveTitles[37]), 'Temple walkthrough:November::2026::tgstorage')
+        await first.getByRole('button', { name: 'Rename album', exact: true }).click()
+        await first.getByLabel('Album name').fill('Kotitheerdham Temple')
+        await first.getByRole('button', { name: 'Save name', exact: true }).click()
+        await first.getByRole('heading', { name: 'Kotitheerdham Temple', exact: true, level: 1 }).waitFor()
         await checkReflow(first, 'Nested Telegram album')
         await first.setViewportSize({ width: 1280, height: 800 })
         assert.equal(await first.evaluate(() => window.openedChat), 37)
@@ -413,6 +455,19 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await createChild('Birthdays')
         await goBack('Family')
         assert.equal(await albumCard('Reunion').count(), 1)
+        await albumCard('Reunion').click()
+        await first.getByRole('button', { name: 'Move album', exact: true }).click()
+        const moveAlbum = first.getByRole('dialog', { name: 'Move album', exact: true })
+        await moveAlbum.getByLabel('Destination album').selectOption({ label: 'Nandu / Prasanna / Family / Birthdays' })
+        await moveAlbum.getByRole('button', { name: 'Move album', exact: true }).click()
+        await first.getByRole('status').filter({ hasText: 'Album moved.' }).waitFor()
+        await goBack('Birthdays')
+        await albumCard('Reunion').click()
+        await first.getByRole('button', { name: 'Move album', exact: true }).click()
+        await moveAlbum.getByLabel('Destination album').selectOption({ label: 'Nandu / Prasanna / Family' })
+        await moveAlbum.getByRole('button', { name: 'Move album', exact: true }).click()
+        await first.getByRole('status').filter({ hasText: 'Album moved.' }).waitFor()
+        await goBack('Family')
         await goBack('Prasanna')
         await albumCard('Photos and files').click()
         await first.getByRole('heading', {name:'No files on this page'}).waitFor()

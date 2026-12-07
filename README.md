@@ -99,6 +99,8 @@ Telegram stores the connected files. The local library’s albums are available 
 
 Telegram albums and local albums have separate storage. On the first open after upgrading, Limitless moves previously linked folders into their Telegram account and preserves the folders used by local files. The updated browser database uses version 2. To roll back to a build using database version 1, use a separate browser profile and restore a backup created by that earlier build.
 
+Use **Rename album** or **Move album** inside an album to change its name or location. A move keeps the album’s children and its cover. Telegram album changes may require permission to edit the linked chat titles. To move photos, open **Select images**, select the photos, and choose **Move selected images**. For Telegram albums, Limitless verifies each destination copy before removing the original.
+
 Album navigation uses your tab’s history. Use browser Back and Forward or Android’s system Back to revisit albums. Reloading returns to the album once the same Telegram account is connected. The browser address keeps album titles private.
 
 New organization backups include album covers and the Deleted albums list in both JSON exports and encrypted Telegram backups. Limitless can still open version 1 backups. An older build that supports only version 1 requires an earlier export.
