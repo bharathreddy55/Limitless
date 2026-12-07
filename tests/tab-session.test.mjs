@@ -18,13 +18,21 @@ for (const name of browserNames) {
         executablePath: name === 'chromium' ? process.env.LIMITLESS_TEST_CHROMIUM : undefined,
       })
       const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+      const response = await fetch(origin)
+      assert.equal(response.headers.get('content-security-policy'), headers['Content-Security-Policy'])
       const shared = await browser.newContext()
       const isolated = await browser.newContext()
       async function open(context) {
         const page = await context.newPage()
-        const response = await page.goto(origin)
-        assert.equal(response.headers()['content-security-policy'], headers['Content-Security-Policy'])
+        await page.goto(origin)
         await page.getByRole('heading', { name: 'Sign in to Limitless' }).waitFor()
+        assert.equal(await page.evaluate(() => {
+          const probe = document.createElement('script')
+          probe.textContent = 'document.body.dataset.inlineProbe = "executed"'
+          document.body.append(probe)
+          probe.remove()
+          return document.body.dataset.inlineProbe
+        }), undefined)
         return page
       }
       const one = await open(shared)
