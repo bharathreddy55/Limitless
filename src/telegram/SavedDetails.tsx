@@ -242,7 +242,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
       {organizeError && <p className="error" role="alert">{organizeError}</p>}
       <div className="dialog-actions">
         {image && <button className="button quiet" type="button" disabled={organizing || Boolean(active)} onClick={onDelete}>
-          <Trash2 size={17} aria-hidden="true" /> Delete image
+          <Trash2 size={17} aria-hidden="true" /> Delete image from Telegram
         </button>}
         {image && <button className={file.favorite ? 'button is-favorite' : 'button'} type="button" onClick={onFavorite} aria-pressed={file.favorite} disabled={organizing}>
           <Heart size={17} aria-hidden="true" /> Favorite

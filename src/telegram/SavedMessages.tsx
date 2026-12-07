@@ -1103,6 +1103,10 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         setImagesToDelete(undefined)
         if (imageBatch) setBatch(undefined)
         setNotice(`${removedCount} ${removedCount === 1 ? 'image' : 'images'} removed from Telegram.`)
+      } catch (reason) {
+        if (!removedCount || isExpiredTelegramSession(reason)) throw reason
+        const detail = rpcFailure(reason, 'Refresh the album before retrying.')
+        throw new TelegramError(`Confirmed ${removedCount} of ${imagesToDelete.length} images were removed from Telegram. ${detail}`)
       } finally {
         if (changedChats.size && session.current === client) refreshPhotoCounts(changedChats)
       }
@@ -1344,7 +1348,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           <Plus size={18} aria-hidden="true" /> New child album
         </button>}
         <button className="button quiet" type="button" disabled={navigationDisabled}
-          onClick={() => { setError(''); setConfirmDelete(true) }}>Delete album</button>
+          onClick={() => { setError(''); setConfirmDelete(true) }}>Move to Deleted albums</button>
       </div>
     </section>}
     {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} photoCounts={photoCounts} showingPhotos={albumPhotos || Boolean(queue)}
@@ -1457,7 +1461,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
             disabled={navigationDisabled} onClick={() => { setSelectingImages(true); setBatch(new Set()) }}>Select images</button>}
           {layoutControl}
         </div>
-        {imageBatch && <ImageSelectionActions count={selectedImages.length} busy={Boolean(busy)}
+        {imageBatch && <ImageSelectionActions telegram count={selectedImages.length} busy={Boolean(busy)}
           onDelete={() => askToDeleteImages(selectedImages)} onDone={() => setBatch(undefined)}
           zip={<BatchDownload files={selectedImages} session={client} disabled={Boolean(busy)} zipOnly />} />}
         {batch && !imageBatch && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
@@ -1492,7 +1496,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {creatingAlbum && <FolderForm parentName={newAlbumParent} busy={Boolean(busy)} error={error} onCreate={createAlbum}
       onClose={() => { if (!pending.current) { setCreatingAlbum(false); setError('') } }} />}
-    {confirmDelete && coverKey && <Modal title={`Delete ${currentAlbum}?`}
+    {confirmDelete && coverKey && <Modal title={`Move ${currentAlbum} to Deleted albums?`}
       onClose={() => { if (!pending.current) { setConfirmDelete(false); setError('') } }}>
       <div className="dialog-body">
         <p>This moves the album and its contents to Deleted albums in Limitless. You can restore them from the Albums home. Telegram keeps the original files and chats.</p>
@@ -1500,7 +1504,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         <div className="dialog-actions">
           <button className="button" type="button" data-initial-focus disabled={Boolean(busy)} onClick={() => { setConfirmDelete(false); setError('') }}>Cancel</button>
           <button className="button danger" type="button" disabled={Boolean(busy)}
-            onClick={() => void updateDeletedAlbum({ key: coverKey, label: [...breadcrumbs.slice(1).map(crumb => crumb.name), currentAlbum].join(' / ') }, true)}>Delete album</button>
+            onClick={() => void updateDeletedAlbum({ key: coverKey, label: [...breadcrumbs.slice(1).map(crumb => crumb.name), currentAlbum].join(' / ') }, true)}>Move album</button>
         </div>
       </div>
     </Modal>}

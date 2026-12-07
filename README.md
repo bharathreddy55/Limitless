@@ -81,9 +81,9 @@ In Telegram albums, **Album tools** groups search, filters, file selection, and 
 
 In albums with images, open **Layout** to choose **Timeline**, **Large photo**, **9 per page**, **16 per page**, **25 per page**, **36 per page**, or **Names only**. Use the page arrows under the photo grid to browse, or click a photo or filename to open the preview.
 
-Use **Delete album** inside an album to remove it and its descendants from the Telegram album browser on this device. Restore them from **Deleted albums** on the Albums home. Telegram keeps the original files and chats.
+Use **Move to Deleted albums** inside a Telegram album to remove it and its descendants from the Telegram album browser on this device. Restore them from **Deleted albums** on the Albums home. Telegram keeps the original files and chats.
 
-Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selected images** asks for confirmation. For one photo, open the preview and choose **Delete image** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.
+Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selection from Telegram** asks for confirmation. For one photo, open the preview and choose **Delete image from Telegram** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.
 
 Open an album and choose **Add cover** to pick an image. Limitless crops it to a landscape thumbnail and displays it on the album card and in the album header. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
 

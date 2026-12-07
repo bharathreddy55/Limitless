@@ -107,13 +107,13 @@ export function FolderForm({ busy, error, onCreate, onClose, parentName }: {
   )
 }
 
-export function ImageSelectionActions({ count, busy, onDelete, onDone, zip }: {
-  count: number; busy: boolean; onDelete: () => void; onDone: () => void; zip: ReactNode
+export function ImageSelectionActions({ count, telegram, busy, onDelete, onDone, zip }: {
+  count: number; telegram?: boolean; busy: boolean; onDelete: () => void; onDone: () => void; zip: ReactNode
 }) {
   return <section className="image-selection-actions" aria-label="Selected images">
     <span role="status">{count} selected</span>
     <button className="button danger" type="button" disabled={busy || !count} onClick={onDelete}>
-      <Trash2 size={17} aria-hidden="true" /> Delete selected images
+      <Trash2 size={17} aria-hidden="true" /> {telegram ? 'Delete selection from Telegram' : 'Delete selected images'}
     </button>
     {zip}
     <button className="button" type="button" disabled={busy} onClick={onDone}>Done</button>
@@ -124,7 +124,9 @@ export function DeleteImagesDialog({ names, telegram, busy, error, onConfirm, on
   names: string[]; telegram?: boolean; busy: boolean; error: string; onConfirm: () => void; onClose: () => void
 }) {
   const single = names.length === 1
-  return <Modal title={single ? 'Delete image?' : `Delete ${names.length} images?`} onClose={onClose}>
+  const label = single ? 'Delete image' : `Delete ${names.length} images`
+  const action = telegram ? `${label} from Telegram` : label
+  return <Modal title={action + '?'} onClose={onClose}>
     <div className="dialog-body">
       {single && <p className="image-delete-name">{names[0]}</p>}
       <p>{telegram
@@ -134,7 +136,7 @@ export function DeleteImagesDialog({ names, telegram, busy, error, onConfirm, on
       <div className="dialog-actions">
         <button className="button" type="button" data-initial-focus disabled={busy} onClick={onClose}>Cancel</button>
         <button className="button danger" type="button" disabled={busy} onClick={onConfirm}>
-          {single ? 'Delete image' : `Delete ${names.length} images`}
+          {action}
         </button>
       </div>
     </div>
