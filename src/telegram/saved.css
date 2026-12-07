@@ -195,6 +195,9 @@
   .sign-in-art { display: none; }
   .sign-in-panel { padding: clamp(1.1rem, 5vw, 2rem); }
 }
+@media (max-width: 355px) and (max-height: 680px) {
+  .sign-in-service-icon { display: none; }
+}
 @media (pointer: coarse) {
   .button, .back-link, .icon-button, .saved-auth input:not([type="file"]), .saved-auth select,
   .saved-management .saved-card > summary { min-height: var(--touch-size); }
