@@ -97,7 +97,9 @@ Open the main app, choose your country code, and enter your Telegram phone numbe
 
 Telegram stores the connected files. The local library’s albums are available on this device, and Telegram file assignments, favorites, tags, and subgroup links are scoped to the signed-in Telegram account. If you end the Limitless session from Telegram, **Refresh** or **Reconnect** returns the app to sign-in once Telegram reports that the session ended.
 
-Telegram albums and local albums have separate storage. On the first open after upgrading, Limitless moves previously linked folders into their Telegram account and preserves the folders used by local files. The updated browser database uses version 2. For a rollback to a version 1 build, use a separate browser profile and restore an organization backup there.
+Telegram albums and local albums have separate storage. On the first open after upgrading, Limitless moves previously linked folders into their Telegram account and preserves the folders used by local files. The updated browser database uses version 2. To roll back to a build using database version 1, use a separate browser profile and restore a backup created by that earlier build.
+
+New organization backups include album covers and the Deleted albums list in both JSON exports and encrypted Telegram backups. Limitless can still open version 1 backups. An older build that supports only version 1 requires an earlier export.
 
 Use **Choose files** to stage one or more files for the current Telegram chat. During review, edit each filename, use **Add more files** to extend the batch, or select **Remove** beside a file to leave it out. Select **Send** to upload the files one at a time. Limitless sends each file with the name you entered and keeps its original contents. If an upload stops, retry the current file while the workspace is open. Files already confirmed stay in Telegram. Use **Load older messages** to browse additional pages.
 

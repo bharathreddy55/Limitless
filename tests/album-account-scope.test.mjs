@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 
-test('migrates legacy Telegram albums and isolates account pickers', { timeout: 45000 }, async () => {
+test('migrates legacy albums, isolates account pickers, and restores organization backups', { timeout: 45000 }, async () => {
   const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
   let browser
   try {
@@ -74,6 +75,39 @@ test('migrates legacy Telegram albums and isolates account pickers', { timeout: 
     await signIn(29)
     assert.deepEqual(await folderOptions(), ['Account B album'])
     assert.equal(await card('Account A album').count(), 0)
+
+    const backupPanel = page.locator('details').filter({ has: page.locator('summary', { hasText: /^Organization backup$/ }) })
+    await backupPanel.getByText('Organization backup', { exact: true }).click()
+    const folder = { id: 'backup-album', name: 'Backup album', color: 'mint', parentId: null }
+    const legacy = {
+      format: 'limitless-telegram-index', version: 1, accountId: 29,
+      folders: [folder], albumIds: [folder.id], metadata: [], subgroups: [],
+    }
+    async function restore(data) {
+      await backupPanel.locator('input[accept="application/json,.json"]').setInputFiles({
+        name: 'organization.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
+      })
+      await backupPanel.getByRole('button', { name: 'Restore backup' }).click()
+    }
+    await restore(legacy)
+    await card(folder.name).waitFor()
+    const cover = {
+      key: 'path:' + JSON.stringify([folder.name]),
+      image: await page.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg')),
+    }
+    const deletedAlbum = { key: 'path:["Deleted fixture"]', label: 'Deleted fixture' }
+    const current = { ...legacy, version: 2, covers: [cover], deletedAlbums: [deletedAlbum] }
+    await restore(current)
+    await card(folder.name).locator('img').waitFor()
+    await page.getByText(deletedAlbum.label, { exact: true }).waitFor({ state: 'attached' })
+    await restore(current)
+    await page.getByText('Restored 0 albums and 0 records. 2 records skipped.').waitFor()
+    const downloadPending = page.waitForEvent('download')
+    await backupPanel.getByRole('button', { name: 'Export backup' }).click()
+    const download = await downloadPending
+    const exported = JSON.parse(await readFile(await download.path(), 'utf8'))
+    assert.deepEqual(exported.covers, [cover])
+    assert.deepEqual(exported.deletedAlbums, [deletedAlbum])
 
     await page.getByRole('button', { name: 'New album', exact: true }).click()
     await page.getByLabel('Album name').fill('Account A album')

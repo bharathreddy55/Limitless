@@ -223,7 +223,14 @@ export type TelegramSubgroup = { id: string; albumId: string; name: string; purp
   | { state: 'created' | 'archived'; title: string; peer: TelegramChatAddress }
 )
 
-export type TelegramIndexData = { folders: Folder[]; albumIds: string[]; metadata: TelegramMetadata[]; subgroups: TelegramSubgroup[] }
+export type TelegramIndexData = {
+  folders: Folder[]
+  albumIds: string[]
+  metadata: TelegramMetadata[]
+  subgroups: TelegramSubgroup[]
+  covers: AlbumCover[]
+  deletedAlbums: DeletedTelegramAlbum[]
+}
 
 const metadataPrefix = (account: number) => `telegram:${account}:`
 const subgroupPrefix = (account: number) => `telegram-subgroup:${account}:`
@@ -257,11 +264,6 @@ export const albumChatCoverKey = (chatId: number) => 'chat:' + chatId
 const albumCoverPrefix = (account: number) => `telegram-cover:${account}:`
 type AlbumCover = { key: string; image: string }
 
-export async function readTelegramCovers(account: number) {
-  const covers = await readPreferences<AlbumCover>(albumCoverPrefix(account))
-  return new Map(covers.map(({ key, image }) => [key, image]))
-}
-
 export function saveTelegramCover(account: number, key: string, image?: string) {
   return write('preferences', store => {
     const id = albumCoverPrefix(account) + key
@@ -272,8 +274,6 @@ export function saveTelegramCover(account: number, key: string, image?: string) 
 
 export type DeletedTelegramAlbum = { key: string; label: string }
 const deletedAlbumPrefix = (account: number) => `telegram-deleted-album:${account}:`
-
-export const readDeletedTelegramAlbums = (account: number) => readPreferences<DeletedTelegramAlbum>(deletedAlbumPrefix(account))
 
 export function setTelegramAlbumDeleted(account: number, album: DeletedTelegramAlbum, deleted: boolean) {
   return write('preferences', store => {
@@ -365,6 +365,8 @@ function readIndexStores(tx: IDBTransaction, account: number) {
     folders: tx.objectStore('telegramFolders').index('account').getAll(account) as IDBRequest<AccountFolder[]>,
     albumIds: prefs.getAll(range(albumPrefix(account))),
     metadata: prefs.getAll(range(metadataPrefix(account))),
+    covers: prefs.getAll(range(albumCoverPrefix(account))),
+    deletedAlbums: prefs.getAll(range(deletedAlbumPrefix(account))),
     subgroups: prefs.getAll(range(subgroupPrefix(account))),
   }
 }
@@ -375,7 +377,11 @@ export async function readTelegramIndex(account: number): Promise<TelegramIndexD
   const done = committed(tx)
   const rows = readIndexStores(tx, account)
   await done
-  return { folders: rows.folders.result.map(row => row.folder), albumIds: rows.albumIds.result, metadata: rows.metadata.result, subgroups: rows.subgroups.result }
+  return {
+    folders: rows.folders.result.map(row => row.folder), albumIds: rows.albumIds.result,
+    metadata: rows.metadata.result, subgroups: rows.subgroups.result,
+    covers: rows.covers.result, deletedAlbums: rows.deletedAlbums.result,
+  }
 }
 
 export async function restoreTelegramIndex(account: number, backup: TelegramIndexData) {
@@ -435,8 +441,21 @@ export async function restoreTelegramIndex(account: number, backup: TelegramInde
       prefs.add({ ...record, folderId: record.folderId ? remap.get(record.folderId)! : null }, record.id)
       importedCount++
     }
+    const coverKeys = new Set(rows.covers.result.map((cover: AlbumCover) => cover.key))
+    for (const cover of backup.covers) {
+      if (coverKeys.has(cover.key)) continue
+      prefs.add(cover, albumCoverPrefix(account) + cover.key)
+      importedCount++
+    }
+    const deletedKeys = new Set(rows.deletedAlbums.result.map((album: DeletedTelegramAlbum) => album.key))
+    for (const album of backup.deletedAlbums) {
+      if (deletedKeys.has(album.key)) continue
+      prefs.add(album, deletedAlbumPrefix(account) + album.key)
+      importedCount++
+    }
   }
 
   await done
-  return { addedFolders, importedCount, skipped: backup.subgroups.length + backup.metadata.length - importedCount }
+  const recordCount = backup.subgroups.length + backup.metadata.length + backup.covers.length + backup.deletedAlbums.length
+  return { addedFolders, importedCount, skipped: recordCount - importedCount }
 }

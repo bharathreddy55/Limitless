@@ -5,7 +5,7 @@ import { DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '..
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, type Folder, type Theme } from '../library'
-import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readDeletedTelegramAlbums, readTelegramCovers, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
+import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
   updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
@@ -332,14 +332,14 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   }
 
   async function refreshOrganization(account: number) {
-    const [index, albumCovers, deleted] = await Promise.all([readTelegramIndex(account), readTelegramCovers(account), readDeletedTelegramAlbums(account)])
+    const index = await readTelegramIndex(account)
     if (!alive.current) return index
     setStoredFolders(index.folders)
     setAlbumIds(index.albumIds)
     setMetadata(index.metadata)
     setGroups(index.subgroups)
-    setCovers(albumCovers)
-    setDeletedAlbums(deleted)
+    setCovers(new Map(index.covers.map(({ key, image }) => [key, image])))
+    setDeletedAlbums(index.deletedAlbums)
     return index
   }
 
