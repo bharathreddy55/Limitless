@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, Film, Folder, Heart, ImageOff } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Film, Folder, Heart, ImageOff } from 'lucide-react'
 import { FileBadge, useObjectUrl } from './components'
 import { displaySize, fileKind, folderPaths, formatDate, type DisplayFile, type Folder as LibraryFolder, type LibraryFile } from './library'
 
@@ -40,6 +40,10 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   loadOlderPhotos?: (through: number) => Promise<number>
 }) {
   const [layout, setLayout] = useState<(typeof photoLayouts)[number]>(photoLayouts[0])
+  const [layoutOpen, setLayoutOpen] = useState(false)
+  const layoutControl = useRef<HTMLDivElement>(null)
+  const layoutButton = useRef<HTMLButtonElement>(null)
+  const layoutId = useId()
   const [page, setPage] = useState(0)
   const photos = albumLayouts ? files.filter(file => fileKind(file) === 'image') : []
   const alternateLayout = photos.length > 0 && layout.id !== 'timeline'
@@ -47,6 +51,21 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   const currentPage = Math.min(page, lastPage)
   const start = currentPage * layout.pageSize
   const shownPhotos = layout.pageSize ? photos.slice(start, start + layout.pageSize) : photos
+
+  useEffect(() => {
+    if (!layoutOpen) return
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !layoutControl.current?.contains(event.target)) setLayoutOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [layoutOpen])
+
+  function closeLayout() {
+    setLayoutOpen(false)
+    layoutButton.current?.focus()
+  }
+
   const groups = new Map<number, T[]>()
   for (const file of files) {
     if (alternateLayout && fileKind(file) === 'image') continue
@@ -85,12 +104,25 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   }
 
   return <div className="timeline">
-    {photos.length > 0 && <div className="album-photo-layouts" role="group" aria-label="Image layout">
-      {photoLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} disabled={busy} onClick={() => {
-        setLayout(option)
-        setPage(0)
-        if (option.pageSize >= 25 && photos.length < option.pageSize) void loadOlderPhotos?.(option.pageSize)
-      }}>{option.label}</button>)}
+    {photos.length > 0 && <div ref={layoutControl} className="album-photo-layout"
+      onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setLayoutOpen(false) }}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && layoutOpen) { event.stopPropagation(); closeLayout() }
+      }}>
+      <button ref={layoutButton} className="button" type="button" aria-expanded={layoutOpen} aria-controls={layoutId}
+        onClick={() => setLayoutOpen(open => !open)}>
+        Layout <span className="album-current-layout">{layout.label}</span><ChevronDown size={16} aria-hidden="true" />
+      </button>
+      <div id={layoutId} className="album-photo-options" role="group" aria-label="Image layout" hidden={!layoutOpen}>
+        {photoLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} disabled={busy} onClick={() => {
+          setLayout(option)
+          setPage(0)
+          closeLayout()
+          if (option.pageSize >= 25 && photos.length < option.pageSize) void loadOlderPhotos?.(option.pageSize)
+        }}>
+          {option.label}{layout.id === option.id && <Check size={16} aria-hidden="true" />}
+        </button>)}
+      </div>
     </div>}
     {alternateLayout && <section aria-label="Album images">
       <div className={`media-grid album-photo-grid album-photo-${layout.id}`}>

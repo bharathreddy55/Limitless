@@ -157,16 +157,24 @@ h1, h2, p { margin: 0; }
 .media-tile:hover .tile-favorite, .media-tile:focus-within .tile-favorite, .tile-favorite.is-favorite { opacity: 1; }
 .tile-favorite.is-favorite { color: #ffc4df; }
 
-.album-photo-layouts, .album-photo-pages {
+.album-photo-pages {
   display: flex; flex-wrap: wrap; align-items: center; gap: .25rem;
 }
-.album-photo-layouts { justify-self: start; margin-bottom: .75rem; padding: .25rem; border-radius: .75rem; background: var(--tone); }
-.album-photo-layouts button {
-  min-height: 2.5rem; padding: .4rem .55rem; border: 1px solid transparent; border-radius: .54rem;
-  color: var(--muted); background: transparent; font-size: .85rem;
+.album-photo-layout { position: relative; justify-self: start; margin-bottom: .5rem; }
+.album-current-layout { color: var(--muted); font-size: .85rem; font-weight: 500; }
+.album-photo-options {
+  position: absolute; z-index: 3; inset-block-start: calc(100% + .3rem); inset-inline-start: 0;
+  width: max(100%, 11rem); max-height: min(50dvh, 21rem); overflow-y: auto;
+  padding: .25rem; border: 1px solid var(--line); border-radius: .75rem;
+  color: var(--text); background: var(--surface); box-shadow: var(--shadow-soft);
 }
-.album-photo-layouts button:hover { color: var(--text); }
-.album-photo-layouts button[aria-pressed="true"] { border-color: var(--line); color: var(--text); background: var(--surface); }
+.album-photo-options button {
+  display: flex; justify-content: space-between; align-items: center; gap: .5rem;
+  width: 100%; min-height: 2.5rem; padding: .4rem .6rem; border: 0; border-radius: .5rem;
+  text-align: start; color: inherit; background: transparent; font-size: .88rem;
+}
+.album-photo-options button:hover, .album-photo-options button[aria-pressed="true"] { background: var(--tone); }
+.album-photo-options button:focus-visible { outline-offset: -2px; }
 .media-grid.album-photo-nine { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .media-grid.album-photo-sixteen { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .media-grid.album-photo-twenty-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -193,7 +201,7 @@ h1, h2, p { margin: 0; }
 .album-photo-pages { justify-content: center; margin-top: .5rem; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
 .album-video-heading { font-size: 1.05rem; }
 @media (pointer: coarse) {
-  .album-photo-layouts button { min-height: var(--touch-size); }
+  .album-photo-options button { min-height: var(--touch-size); }
 }
 
 .album-grid { gap: 1.1rem .85rem; }

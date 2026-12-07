@@ -77,7 +77,7 @@ Use **Find albums** to search by name or album path at any depth. Matching resul
 
 Open a card to browse its child albums, subgroups, or files. Use **Back** to return one level or select an ancestor in the breadcrumb to jump to it. Choose **New album** on the home screen or **New child album** inside an album, including imported albums.
 
-Albums with images offer **Timeline**, **Large photo**, **9 per page**, **16 per page**, **25 per page**, **36 per page**, and **Names only** views. Use the page arrows under the photo grid to browse, or click a photo or filename to open the preview.
+In albums with images, open **Layout** to choose **Timeline**, **Large photo**, **9 per page**, **16 per page**, **25 per page**, **36 per page**, or **Names only**. Use the page arrows under the photo grid to browse, or click a photo or filename to open the preview.
 
 Use **Delete album** inside an album to remove it and its descendants from the Telegram album browser on this device. Restore them from **Deleted albums** on the Albums home. Telegram keeps the original files and chats.
 
