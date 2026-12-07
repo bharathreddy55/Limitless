@@ -130,6 +130,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   const coverPicker = useRef<HTMLInputElement>(null)
   const [covers, setCovers] = useState(new Map<string, string>())
   const heading = useRef<HTMLHeadingElement>(null)
+  const contentPane = useRef<HTMLDivElement>(null)
   const answerField = useRef<HTMLInputElement>(null)
   const [connected, setConnected] = useState(false)
   const [restoring, setRestoring] = useState(Boolean(sharedLogin))
@@ -565,7 +566,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     setTagFilter('')
     setNotice('')
     setError('')
-    window.scrollTo(0, 0)
+    contentPane.current?.scrollTo(0, 0)
   }
 
   function openAlbums(id: string | null) {
@@ -644,7 +645,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       setSearch('')
       setFilter('all')
       setTagFilter('')
-      window.scrollTo(0, 0)
+      contentPane.current?.scrollTo(0, 0)
     })
   }
 
@@ -1239,7 +1240,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
         <button type="button" disabled={navigationDisabled} onClick={signOut}><X size={18} aria-hidden="true" /> Sign out</button>
       </div>
     </aside>
-    <div className="telegram-main">
+    <div ref={contentPane} className="telegram-main" role="region" aria-label="Telegram content" tabIndex={0}>
     {canGoBack && <div className="saved-album-navigation">
       <button className="button saved-album-back" type="button" disabled={navigationDisabled} onClick={parent.open}
         aria-label={`Back to ${parent.key === 'home' ? 'all albums' : parent.name}`}>

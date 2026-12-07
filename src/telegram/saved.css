@@ -229,27 +229,32 @@
 .telegram-library .saved-messages-card .saved-transfer-icon { color: var(--mint-ink); background: var(--mint); }
 .telegram-shell {
   --telegram-header-height: calc(3.75rem + env(safe-area-inset-top, 0px));
-  display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: .75rem clamp(1.5rem, 3vw, 3rem);
-  align-content: start; width: min(100%, 100rem);
+  display: grid; grid-template-columns: 12rem minmax(0, 1fr);
+  grid-template-rows: var(--telegram-header-height) minmax(0, 1fr); column-gap: clamp(1.5rem, 3vw, 3rem);
+  width: min(100%, 100rem); height: 100dvh; min-height: 0; padding-bottom: 0; overflow: hidden;
 }
 .telegram-shell-collapsed { grid-template-columns: minmax(0, 1fr); }
 .telegram-shell-header {
-  grid-column: 1 / -1; display: flex; align-items: center; gap: .55rem;
-  position: sticky; inset-block-start: 0; z-index: 6; height: var(--telegram-header-height);
+  grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: .55rem;
   padding-top: env(safe-area-inset-top, 0px); border-bottom: 1px solid var(--line); background: var(--page);
 }
 .telegram-shell-header .brand { font-size: 1.12rem; }
 .telegram-shell-header .brand-icon { width: 2rem; height: 2rem; background: var(--mint); color: var(--mint-ink); box-shadow: none; }
 .telegram-shell-header .telegram-sidebar-toggle { width: 2.75rem; height: 2.75rem; border-radius: .55rem; color: var(--text); }
-.telegram-main { min-width: 0; padding-top: .55rem; isolation: isolate; }
+.telegram-main {
+  grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
+  padding: 1.3rem .25rem calc(3rem + env(safe-area-inset-bottom)); isolation: isolate;
+}
+.telegram-shell-collapsed .telegram-main { grid-column: 1; }
+.telegram-main:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .telegram-home-heading { margin-bottom: 1rem; }
 .telegram-library .telegram-home-heading h1 { font-size: clamp(1.65rem, 3vw, 2.2rem); margin-top: .22rem; }
 .telegram-library .telegram-home-heading .saved-origin { padding: .18rem .42rem; }
 .telegram-sidebar {
-  display: flex; flex-direction: column; gap: 1.4rem; align-self: start; position: sticky;
-  inset-block-start: calc(var(--telegram-header-height) + .75rem); z-index: 5;
-  height: calc(100dvh - var(--telegram-header-height) - 1.5rem); overflow-y: auto; overscroll-behavior-y: contain;
-  padding: .2rem .8rem .65rem 0; border-inline-end: 1px solid var(--line); background: var(--page);
+  grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: 1.4rem; min-height: 0;
+  overflow-y: auto; overscroll-behavior-y: contain;
+  padding: .95rem .8rem max(.65rem, env(safe-area-inset-bottom)) 0;
+  border-inline-end: 1px solid var(--line); background: var(--page);
 }
 .telegram-sidebar[hidden] { display: none; }
 .telegram-sidebar-nav, .telegram-sidebar-account { display: grid; gap: .25rem; }
@@ -299,13 +304,15 @@
 .telegram-albums-home .telegram-album-label > svg { display: none; }
 .telegram-card-origin { display: inline; margin-inline-start: .35em; vertical-align: -.13em; color: var(--accent); }
 @media (max-width: 790px) {
-  .telegram-shell { display: block; }
-  .telegram-main { padding-top: .8rem; }
+  .telegram-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--telegram-header-height) auto minmax(0, 1fr);
+  }
+  .telegram-main { grid-column: 1; grid-row: 3; padding-top: .8rem; }
   .telegram-home-heading .saved-actions > .button { flex: 0 0 auto; white-space: nowrap; }
   .telegram-home-heading .saved-actions > .saved-new-album { flex: 1 0 auto; }
   .telegram-sidebar {
-    inset-block-start: var(--telegram-header-height); height: auto; max-height: 42dvh;
-    gap: .55rem; padding: .35rem 0 .65rem; border: 0; border-bottom: 1px solid var(--line);
+    max-height: 42dvh; gap: .55rem; padding: .35rem 0 .65rem; border: 0; border-bottom: 1px solid var(--line);
   }
   .telegram-sidebar-nav, .telegram-sidebar-account { display: flex; flex-wrap: wrap; }
   .telegram-sidebar-account { padding-top: 0; border: 0; }
