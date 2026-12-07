@@ -227,6 +227,8 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
             if (request._ === 'help.getConfig') return {testMode:false}
             if (request._ === 'messages.getSearchCounters') {
               const id = request.peer.chatId ?? request.peer.channelId
+              window.photoCountRequests ??= {}
+              window.photoCountRequests[id] = (window.photoCountRequests[id] ?? 0) + 1
               return request.filters.map(filter => ({
                 filter,
                 count: filter._ === 'inputMessagesFilterPhotos' ? ({34:10,35:0,36:2,37:412,38:7}[id] ?? 0) : 0,
@@ -360,6 +362,12 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await checkReflow(first, 'Nested Telegram album')
       await first.setViewportSize({ width: 1280, height: 800 })
       assert.equal(await first.evaluate(() => window.openedChat), 37)
+      const countsBeforeRefresh = await first.evaluate(() => window.photoCountRequests)
+      await first.getByRole('button', { name: 'Refresh', exact: true }).click()
+      await first.waitForFunction(count => window.photoCountRequests[37] === count + 1, countsBeforeRefresh[37])
+      assert.deepEqual(await first.evaluate(() => window.photoCountRequests), {
+        ...countsBeforeRefresh, 37: countsBeforeRefresh[37] + 1,
+      })
       assert.equal(await first.getByRole('button', { name: 'Select images', exact: true }).count(), 0)
       const albumTools = first.getByRole('region', { name: 'Album tools', exact: true })
       await albumTools.getByRole('searchbox', { name: 'Search Kotitheerdham Temple' }).waitFor()

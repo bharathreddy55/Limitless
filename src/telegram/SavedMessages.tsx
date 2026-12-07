@@ -156,6 +156,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const [deletedAlbums, setDeletedAlbums] = useState<DeletedTelegramAlbum[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [photoCounts, setPhotoCounts] = useState(new Map<number, PhotoCount | null>())
+  const photoCountCache = useRef(new Map<number, PhotoCount>())
+  const photoCountRequest = useRef<AbortController | null>(null)
   const [photoRevision, setPhotoRevision] = useState(0)
   const [archiveStatus, setArchiveStatus] = useState('')
   const [archiveRevision, setArchiveRevision] = useState(0)
@@ -221,18 +223,20 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     const client = session.current
     if (!connected || !client) return
     const request = new AbortController()
+    photoCountRequest.current = request
     const sources = new Map<number, TelegramChatAddress | ArchivedChat>()
     for (const chat of archivedChats) sources.set(chat.chatId, chat)
     for (const group of groups) {
       if (group.state === 'archived') sources.set(group.peer.chatId, group.peer)
     }
-    setPhotoCounts(new Map())
-    const queue = sources.values()
+    const cached = photoCountCache.current
+    const queue = [...sources.values()].filter(source => !cached.has(source.chatId)).values()
     const countAvailablePhotos = async () => {
       for (const source of queue) {
         if (request.signal.aborted) return
         const count = await client.countPhotos(source, request.signal).catch(() => null)
         if (request.signal.aborted) return
+        if (count) cached.set(source.chatId, count)
         setPhotoCounts(current => new Map(current).set(source.chatId, count))
       }
     }
@@ -240,6 +244,18 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     void countAvailablePhotos()
     return () => request.abort()
   }, [connected, archivedChats, groups, photoRevision])
+
+  function refreshPhotoCounts(chatIds?: ReadonlySet<number>) {
+    photoCountRequest.current?.abort()
+    if (chatIds) {
+      for (const id of chatIds) photoCountCache.current.delete(id)
+      setPhotoCounts(current => new Map([...current].filter(([id]) => !chatIds.has(id))))
+    } else {
+      photoCountCache.current.clear()
+      setPhotoCounts(new Map())
+    }
+    setPhotoRevision(value => value + 1)
+  }
 
   useEffect(() => {
     alive.current = true
@@ -460,6 +476,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     setArchiveChat(undefined)
     setArchivePath([])
     setArchivedChats([])
+    photoCountRequest.current?.abort()
+    photoCountCache.current.clear()
     setPhotoCounts(new Map())
     setArchiveStatus('')
     if (session.current?.authorized) {
@@ -538,7 +556,9 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     void run(reconnect ? 'Reconnecting…' : `Refreshing ${name}…`, `Could not refresh ${name}.`, async () => {
       if (reconnect) await client.reconnect()
       if (showAlbums) setArchiveRevision(value => value + 1)
-      else if (archiveChat || sourcePeer) setPhotoRevision(value => value + 1)
+      const activeChat = archiveChat ?? sourcePeer
+      if (activeChat) refreshPhotoCounts(new Set([activeChat.chatId]))
+      else if (showAlbums) refreshPhotoCounts()
       if (browsingAlbums) {
         if (!reconnect) await client.verifySession()
         const index = await refreshOrganization(client.accountId)
@@ -856,7 +876,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     sendAbort.current = controller
     const jobs = [...queue.jobs]
     void run(`Sending to ${sourceName}…`, 'Could not send the file. Retry the same transfer after checking your connection.', async () => {
-      let sentAlbumPhoto = false
+      let changedChatId: number | undefined
       try {
         let target = queue.source
         if (queue.photoAlbumId && !target) {
@@ -890,7 +910,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
                 ? { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) } : current)
             })
             setFiles((current) => mergeFiles(current, [file]))
-            sentAlbumPhoto ||= Boolean(target && file.mime.startsWith('image/'))
+            if (target && file.mime.startsWith('image/')) changedChatId = target.chatId
             update('confirmed', 100)
             setSearch('')
             setFilter('all')
@@ -922,7 +942,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         }
       } finally {
         sendAbort.current = null
-        if (sentAlbumPhoto) setPhotoRevision(value => value + 1)
+        if (changedChatId !== undefined && session.current === client) refreshPhotoCounts(new Set([changedChatId]))
       }
     })
   }
@@ -1060,11 +1080,16 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     if (!client || !imagesToDelete?.length) return
     void run('Deleting images…', 'Could not confirm deletion in Telegram. Refresh the album or try again.', async () => {
       let removedCount = 0
+      const changedChats = new Set<number>()
       try {
         await client.deleteImages(imagesToDelete, ids => {
           if (session.current !== client) return
           const removed = new Set(ids)
           removedCount += ids.length
+          for (const file of imagesToDelete) {
+            const chatId = file.source?.chatId
+            if (chatId !== undefined && removed.has(file.id)) changedChats.add(chatId)
+          }
           setFiles(current => current.filter(file => !removed.has(file.id)))
           setBatch(current => current && new Set([...current].filter(id => !removed.has(id))))
           setImagesToDelete(current => current?.filter(file => !removed.has(file.id)))
@@ -1079,7 +1104,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         if (imageBatch) setBatch(undefined)
         setNotice(`${removedCount} ${removedCount === 1 ? 'image' : 'images'} removed from Telegram.`)
       } finally {
-        if (removedCount && session.current === client) setPhotoRevision(value => value + 1)
+        if (changedChats.size && session.current === client) refreshPhotoCounts(changedChats)
       }
     })
   }
