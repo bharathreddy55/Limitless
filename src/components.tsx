@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Archive, ChevronLeft, ChevronRight, Download, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
+import { Archive, ChevronLeft, ChevronRight, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
 import { deviceName, deviceSaveLabel, exportDeviceFile, isNativeApp } from './native-device'
 import { fileKind, folderPaths, formatDate, formatSize, type DisplayFile, type Folder, type LibraryFile, type Theme } from './library'
 
@@ -48,12 +48,13 @@ export function DeviceFileActions({ content, name, disabled = false }: { content
   </>
 }
 
-export function Modal({ title, children, onClose, wide = false, media = false, onKeyDown }: {
+export function Modal({ title, children, onClose, wide = false, media = false, photoActions, onKeyDown }: {
   title: string
   children: ReactNode
   onClose: () => void
   wide?: boolean
   media?: boolean
+  photoActions?: { panelId: string; open: boolean; onToggle: () => void }
   onKeyDown?: (event: KeyboardEvent<HTMLDialogElement>) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -65,12 +66,16 @@ export function Modal({ title, children, onClose, wide = false, media = false, o
     return () => dialog.close()
   }, [])
   return (
-    <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${media ? ' media-dialog' : ''}`} aria-labelledby={titleId}
+    <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${media ? ' media-dialog' : ''}${photoActions ? ' photo-dialog' : ''}`} aria-labelledby={titleId}
       onKeyDown={onKeyDown}
       onCancel={(event) => { event.preventDefault(); onClose() }}>
       <header className="dialog-header">
-        <h2 id={titleId}>{title}</h2>
-        <button className="icon-button" type="button" aria-label="Close dialog" onClick={onClose}><X size={20} /></button>
+        <h2 id={titleId} className={photoActions ? 'sr-only' : undefined}>{title}</h2>
+        {photoActions && <button className="icon-button" type="button" aria-label="Photo actions" title="Photo actions"
+          aria-expanded={photoActions.open} aria-controls={photoActions.panelId} onClick={photoActions.onToggle}>
+          <Ellipsis size={22} aria-hidden="true" />
+        </button>}
+        <button className="icon-button" type="button" aria-label="Close dialog" onClick={onClose}><X size={20} aria-hidden="true" /></button>
       </header>
       {children}
     </dialog>
@@ -153,6 +158,8 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
   const url = useObjectUrl(file.content)
   const [confirm, setConfirm] = useState(false)
   const [mediaFailed, setMediaFailed] = useState(false)
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const actionsId = useId()
   const folderField = useId()
   const kind = fileKind(file)
   const media = kind === 'image' || kind === 'video'
@@ -167,7 +174,8 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
   }
 
   return (
-    <Modal title={file.name} onClose={onClose} wide media={media} onKeyDown={browse}>
+    <Modal title={file.name} onClose={onClose} wide media={media} onKeyDown={browse}
+      photoActions={kind === 'image' ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
       {media && <div className="media-stage">
         {url && !mediaFailed && kind === 'image' && <img src={url} alt={file.name} onError={() => setMediaFailed(true)} />}
         {url && !mediaFailed && kind === 'video' && <video src={url} controls playsInline preload="metadata"
@@ -176,7 +184,7 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
         {onPrevious && <button className="viewer-arrow previous" aria-label="Previous item" onClick={onPrevious}><ChevronLeft size={24} /></button>}
         {onNext && <button className="viewer-arrow next" aria-label="Next item" onClick={onNext}><ChevronRight size={24} /></button>}
       </div>}
-      <div className="dialog-body">
+      <div id={actionsId} className="dialog-body" hidden={kind === 'image' && !actionsOpen}>
         {url && kind === 'pdf' && (
           <object className="pdf-preview" data={url} type="application/pdf" aria-label={`Preview of ${file.name}`}>
             <p>PDF preview is unavailable in this browser. Use Download to open the file.</p>

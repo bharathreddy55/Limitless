@@ -222,6 +222,15 @@ h1, h2, p { margin: 0; }
 .dialog-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem 1rem; border-bottom: 1px solid var(--line); background: var(--surface); }
 .dialog-header h2 { font-size: 1.14rem; overflow-wrap: anywhere; }
 .dialog-body { display: grid; gap: .72rem; padding: 1rem; }
+.dialog-body[hidden] { display: none; }
+.photo-dialog .dialog-header { justify-content: flex-end; gap: .3rem; padding: .2rem .55rem; border: 0; background: #1c1825; }
+.photo-dialog .dialog-header .icon-button { color: #fbf6ff; }
+.photo-dialog .dialog-header .icon-button:hover { background: #3d3748; }
+.photo-dialog .media-stage img { max-height: calc(100dvh - 6rem); }
+.photo-dialog:has(.dialog-body:not([hidden])) .media-stage img { max-height: min(52dvh, 34rem); }
+.photo-dialog .dialog-body:not([hidden]) { border-top: 1px solid var(--line); }
+.photo-preview-status { display: grid; justify-items: center; gap: .55rem; }
+.photo-preview-status .button { margin-bottom: 1rem; }
 .dialog-body > label, .dialog-body legend { color: var(--muted); font-size: .88rem; font-weight: 650; }
 .dialog-body > input, .move-control select { min-width: 0; min-height: 2.75rem; padding: .62rem .68rem; border: 1px solid var(--field-line); border-radius: .7rem; background: var(--surface); color: var(--text); }
 .dialog-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .53rem; margin-top: .3rem; }

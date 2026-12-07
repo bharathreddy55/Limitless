@@ -1333,6 +1333,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     </Modal>}
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
       organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setLinkedSelection(undefined); setError('') }}
+      onFavorite={() => organize([selected.id], (record) => ({ ...record, favorite: !record.favorite }), selectedDefaultFolder)}
       onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }), selectedDefaultFolder)}
       onTags={(input) => organize([selected.id], (record) => ({ ...record, tags: parseTags(input) }), selectedDefaultFolder)} />}
     </div>

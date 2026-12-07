@@ -1,5 +1,7 @@
 # Limitless manual testing
 
+- [ ] On desktop web and Android, open a Telegram image from an album. Confirm the image opens directly and the three-dot button reveals photo actions, including saving the original and editing tags. Close the menu and verify the preview stays open. Repeat with a large image that has a Telegram thumbnail.
+
 - [ ] On the protected Preview, compare a parent album’s photo total with its nested Telegram chats. Include an older photo and an image sent as a file. Add a photo and check that the parent, child, and home totals update. Confirm that documents and videos do not increase the photo count.
 
 - [ ] In a Telegram album on Android, choose **Add cover** and select a photo. Check the card and album header, reopen Limitless to confirm the cover persists, then replace it and remove it.

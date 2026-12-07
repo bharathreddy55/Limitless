@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Download, FileImage, FolderInput } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Download, FileImage, FolderInput, Heart } from 'lucide-react'
 import { DeviceFileActions, FileBadge, Modal, useObjectUrl } from '../components'
 import { isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
@@ -81,13 +81,14 @@ function DownloadVerification({ content }: { content: Blob }) {
   </details>
 }
 
-export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onClose, organizing, organizeError }: {
+export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onFavorite, onClose, organizing, organizeError }: {
   file: SavedFile & { tags?: string[] }
   session: SavedSession
   folders: Folder[]
   sourceName: string
   onMove: (folderId: string | null) => void
   onTags: (tags: string) => void
+  onFavorite: () => void
   onClose: () => void
   organizing: boolean
   organizeError: string
@@ -101,9 +102,33 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   const [paused, setPaused] = useState(false)
   const [error, setError] = useState('')
   const [preview, setPreview] = useState(false)
-  const url = useObjectUrl(blob)
   const kind = fileKind(file)
-  const previewable = kind === 'image' || kind === 'video' || kind === 'pdf'
+  const image = kind === 'image'
+  const previewable = kind === 'video' || kind === 'pdf'
+  const initialFile = useRef(file)
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const actionsId = useId()
+  const [photoRequest, setPhotoRequest] = useState(0)
+  const [photo, setPhoto] = useState<{ blob: Blob; original: boolean } | null>()
+  const photoUrl = useObjectUrl(photo?.blob)
+  const saveContent = blob ?? (photo?.original ? photo.blob : undefined)
+  const url = useObjectUrl(blob) ?? (photo?.original ? photoUrl : undefined)
+
+  useEffect(() => {
+    if (!image) return
+    const controller = new AbortController()
+    const current = initialFile.current
+    void (async () => {
+      if ((current.bytes ?? 0) <= previewLimit) {
+        const blob = await session.download(current, previewLimit, controller.signal).catch(() => undefined)
+        if (controller.signal.aborted) return
+        if (blob) { setPhoto({ blob, original: true }); return }
+      }
+      const thumbnail = await session.thumbnail(current, controller.signal).catch(() => undefined)
+      if (!controller.signal.aborted) setPhoto(thumbnail ? { blob: thumbnail, original: false } : null)
+    })()
+    return () => controller.abort()
+  }, [image, photoRequest, session])
 
   useEffect(() => () => {
     download.current = null
@@ -149,10 +174,18 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
     }
   }
 
-  return <Modal title={file.name} onClose={onClose} wide media={preview && (kind === 'image' || kind === 'video')}>
-    {preview && url && kind === 'image' && <div className="media-stage"><img src={url} alt={file.name} /></div>}
+  return <Modal title={file.name} onClose={onClose} wide media={image || (preview && kind === 'video')}
+    photoActions={image ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
+    {image && <div className="media-stage">
+      {photoUrl && <img src={photoUrl} alt={file.name} onError={() => setPhoto(null)} />}
+      {photo === undefined && <p role="status">Loading photo…</p>}
+      {photo === null && <div className="photo-preview-status">
+        <p role="status">Preview unavailable.</p>
+        <button className="button" type="button" onClick={() => { setPhoto(undefined); setPhotoRequest(value => value + 1) }}>Retry preview</button>
+      </div>}
+    </div>}
     {preview && url && kind === 'video' && <div className="media-stage"><video src={url} controls playsInline aria-label={file.name} /></div>}
-    <div className="dialog-body">
+    <div id={actionsId} className="dialog-body" hidden={image && !actionsOpen}>
       {preview && url && kind === 'pdf' && <object className="pdf-preview" data={url} type="application/pdf" aria-label={file.name}>
         <p>PDF preview is unavailable. Save the file to open it locally.</p>
       </object>}
@@ -191,16 +224,19 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
       {error && <p className="error" role="alert">{error}</p>}
       {organizeError && <p className="error" role="alert">{organizeError}</p>}
       <div className="dialog-actions">
+        {image && <button className={file.favorite ? 'button is-favorite' : 'button'} type="button" onClick={onFavorite} aria-pressed={file.favorite} disabled={organizing}>
+          <Heart size={17} aria-hidden="true" /> Favorite
+        </button>}
         {file.source?.channelId && <a className="button" href={`https://t.me/c/${file.source.channelId}/${file.messageId}`}
           target="_blank" rel="noreferrer">Open in Telegram</a>}
         {previewable && !preview && <button className="button" disabled={Boolean(active) || retainedBytes > 0 || (file.bytes ?? 0) > previewLimit} onClick={() => void getFile(true)}>Preview</button>}
-        {isNativeApp && blob ? <DeviceFileActions content={blob} name={file.name} />
+        {isNativeApp && saveContent ? <DeviceFileActions content={saveContent} name={file.name} />
           : url ? <a className="button primary" href={url} download={file.name}><Download size={17} /> Save file</a>
           : <button className="button primary" disabled={Boolean(active) || (file.bytes ?? 0) > downloadLimit} onClick={() => void getFile(false)}>
             <Download size={17} /> {retainedBytes > 0 && !active ? 'Resume download' : 'Download'}
           </button>}
       </div>
-      {blob && !active && <DownloadVerification content={blob} />}
+      {saveContent && !active && <DownloadVerification content={saveContent} />}
       {(file.bytes ?? 0) > downloadLimit && <p className="file-meta">This file is larger than 100 MiB. Download it in Telegram.</p>}
     </div>
   </Modal>
