@@ -1241,8 +1241,8 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
         </div>
       </div>
       <div className="saved-actions">
-        {canGoBack && !batch && <button className="button" type="button"
-          disabled={navigationDisabled || !visibleImages.length}
+        {canGoBack && !batch && visibleImages.length > 0 && <button className="button" type="button"
+          disabled={navigationDisabled}
           onClick={() => { setSelectingImages(true); setBatch(new Set()) }}>Select images</button>}
         {coverKey && <button className="button quiet" type="button" disabled={navigationDisabled}
           onClick={() => { setError(''); setConfirmDelete(true) }}>Delete album</button>}

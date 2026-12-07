@@ -124,6 +124,10 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await desktop.getByRole('heading', { name: 'No matching files' }).waitFor()
       await desktop.getByRole('banner').getByRole('button', { name: 'Clear search' }).click()
       await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
+      await desktop.getByRole('button', { name: /^Documents\b/ }).click()
+      await desktop.getByRole('heading', { name: 'Documents', exact: true, level: 1 }).waitFor()
+      assert.equal(await desktop.getByRole('button', { name: 'Select images', exact: true }).count(), 0)
+      await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
       await desktop.getByRole('button', { name: /Into the mountains/ }).click()
       await desktop.getByRole('button', { name: 'Select images', exact: true }).click()
       for (const name of ['Dolomites.jpg', 'Lakeside boats.jpg']) {
@@ -295,6 +299,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       await checkReflow(first, 'Nested Telegram album')
       await first.setViewportSize({ width: 1280, height: 800 })
       assert.equal(await first.evaluate(() => window.openedChat), 37)
+      assert.equal(await first.getByRole('button', { name: 'Select images', exact: true }).count(), 0)
       await addCover()
       await goBack('November')
       await albumCard('Kotitheerdham Temple').locator('img').waitFor()

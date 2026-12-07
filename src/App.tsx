@@ -336,7 +336,7 @@ export function App() {
           </div>
           {albumIndex && <button className="button" onClick={() => showDialog({ kind: 'folder' })}><Plus size={18} /> New album</button>}
           {album && !term && <button className="button" onClick={() => showDialog({ kind: 'folder' })}><Plus size={18} /> New child album</button>}
-          {album && !term && !activeImageSelection && <button className="button" type="button" disabled={busy || !photos.length}
+          {album && !term && !activeImageSelection && photos.length > 0 && <button className="button" type="button" disabled={busy}
             onClick={() => { setError(''); setImageSelection(new Set()) }}>Select images</button>}
           {!timelineView && <div className="sort-control">
             <select aria-label="Sort files" value={sort} onChange={(event) => setSort(event.target.value as Sort)}>
