@@ -3,7 +3,7 @@ import { Download, FileImage, FolderInput, Heart, Trash2 } from 'lucide-react'
 import { DeviceFileActions, FileBadge, Modal, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
 import { isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
-import { displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
+import { canPreviewImage, displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
 import { describeFailure } from './connection'
 import { downloadLimit, previewLimit, type ResumableDownload, type SavedFile, type SavedSession } from './saved-client'
 
@@ -113,7 +113,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   const initialFile = useRef(file)
   const [actionsOpen, setActionsOpen] = useState(false)
   const actionsId = useId()
-  const [photoRequest, setPhotoRequest] = useState(0)
+  const [photoRequest, setPhotoRequest] = useState({ attempt: 0, thumbnailOnly: false })
   const [photo, setPhoto] = useState<{ blob: Blob; original: boolean } | null>()
   const photoUrl = useObjectUrl(photo?.blob)
   const saveContent = blob ?? (photo?.original ? photo.blob : undefined)
@@ -125,7 +125,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
     const controller = new AbortController()
     const current = initialFile.current
     void (async () => {
-      if ((current.bytes ?? 0) <= previewLimit) {
+      if (!photoRequest.thumbnailOnly && canPreviewImage(current) && (current.bytes ?? 0) <= previewLimit) {
         const blob = await session.download(current, previewLimit, controller.signal).catch(() => undefined)
         if (controller.signal.aborted) return
         if (blob) { setPhoto({ blob, original: true }); return }
@@ -184,11 +184,19 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
     onKeyDown={image && !navigationDisabled ? event => handlePreviewArrows(event, onPrevious, onNext) : undefined}
     photoActions={image ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
     {image && <div className="media-stage">
-      {photoUrl && <img src={photoUrl} alt={file.name} onError={() => setPhoto(null)} />}
+      {photoUrl && <img src={photoUrl} alt={file.name} onError={() => {
+        if (photo?.original) {
+          setPhoto(undefined)
+          setPhotoRequest(request => ({ ...request, thumbnailOnly: true }))
+        } else setPhoto(null)
+      }} />}
       {photo === undefined && <p role="status">Loading photo…</p>}
       {photo === null && <div className="photo-preview-status">
-        <p role="status">Preview unavailable.</p>
-        <button className="button" type="button" onClick={() => { setPhoto(undefined); setPhotoRequest(value => value + 1) }}>Retry preview</button>
+        <p role="status">Preview unavailable. You can download the original from Photo actions.</p>
+        <button className="button" type="button" onClick={() => {
+          setPhoto(undefined)
+          setPhotoRequest(request => ({ ...request, attempt: request.attempt + 1 }))
+        }}>Retry preview</button>
       </div>}
       <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={navigationDisabled} photo />
       {navigationMessage && <p className="photo-navigation-message" role="status">{navigationMessage}</p>}

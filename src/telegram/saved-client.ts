@@ -1,7 +1,7 @@
 import { InputMedia, Long, Photo, RawDocument, networkMiddlewares, tl, type Chat, type FileLocation, type Message } from '@mtcute/web'
 import { createConnection, TelegramError } from './connection'
 import { deviceName, nativeDevice, isNativeApp } from '../native-device'
-import { fileKind, type RemoteDisplayFile } from '../library'
+import { fileKind, photoMime, type RemoteDisplayFile } from '../library'
 import type { TelegramChatAddress } from '../storage'
 import { encryptedIndexCaption, encryptedIndexFilename, encryptedIndexSizeLimit } from './encrypted-index'
 import { canResumeUpload, createUploadParts } from './resumable-upload'
@@ -319,7 +319,7 @@ export async function createSavedSession() {
       if (!documentCounter || documentCounter.count || documentCounter.inexact) {
         for await (const message of client.iterSearchMessages({ chatId: peer, filter: documents })) {
           signal.throwIfAborted()
-          if (message.media instanceof RawDocument && message.media.mimeType?.startsWith('image/')) count++
+          if (message.media instanceof RawDocument && photoMime(message.media.fileName ?? '', message.media.mimeType)) count++
         }
       }
       return { count, approximate: Boolean(photoCounter.inexact) }

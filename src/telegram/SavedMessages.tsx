@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, Hard
 import { DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
-import { fileKind, folderPaths, folderSegments, formatSize, isMedia, type Folder, type Theme } from '../library'
+import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, type Folder, type Theme } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
   updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
@@ -836,7 +836,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     setError('')
     setNotice('')
     const files = Array.from(selectedFiles).filter((file) => file.size > 0 &&
-      (!photoAlbumId || file.type.startsWith('image/') || (!file.type && /\.(jpe?g|png|gif|webp|avif|bmp|heic|heif|tiff?)$/i.test(file.name))))
+      (!photoAlbumId || photoMime(file.name, file.type)))
     if (files.length !== selectedFiles.length) {
       if (photoAlbumId) setError(files.length || queue ? 'Empty files and files that aren’t photos were skipped.' : 'Choose a photo that contains data.')
       else setError(files.length || queue ? 'Empty files were excluded. Review the files before sending.' : 'Choose a file that contains data.')
@@ -910,7 +910,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
                 ? { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) } : current)
             })
             setFiles((current) => mergeFiles(current, [file]))
-            if (target && file.mime.startsWith('image/')) changedChatId = target.chatId
+            if (target && fileKind(file) === 'image') changedChatId = target.chatId
             update('confirmed', 100)
             setSearch('')
             setFilter('all')

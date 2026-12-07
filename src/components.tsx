@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Archive, ChevronLeft, ChevronRight, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
 import { deviceName, deviceSaveLabel, exportDeviceFile, isNativeApp } from './native-device'
-import { fileKind, folderPaths, formatDate, formatSize, type DisplayFile, type Folder, type LibraryFile, type Theme } from './library'
+import { canPreviewImage, fileKind, folderPaths, formatDate, formatSize, type DisplayFile, type Folder, type LibraryFile, type Theme } from './library'
 
 const fileIcons = { image: FileImage, video: Film, pdf: FileText, sheet: FileSpreadsheet, text: FileText, other: File }
 
@@ -221,6 +221,7 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
   const folderField = useId()
   const kind = fileKind(file)
   const media = kind === 'image' || kind === 'video'
+  const canShowImage = kind === 'image' && canPreviewImage(file)
 
   function browse(event: KeyboardEvent<HTMLDialogElement>) {
     if (!confirm && !busy) handlePreviewArrows(event, onPrevious, onNext)
@@ -230,10 +231,10 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
     <Modal title={file.name} onClose={onClose} wide media={media} onKeyDown={browse}
       photoActions={kind === 'image' ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
       {media && <div className="media-stage">
-        {url && !mediaFailed && kind === 'image' && <img src={url} alt={file.name} onError={() => setMediaFailed(true)} />}
+        {url && !mediaFailed && canShowImage && <img src={url} alt={file.name} onError={() => setMediaFailed(true)} />}
         {url && !mediaFailed && kind === 'video' && <video src={url} controls playsInline preload="metadata"
           aria-label={file.name} onError={() => setMediaFailed(true)} />}
-        {mediaFailed && <p>Preview unavailable. Download this file to open it.</p>}
+        {(mediaFailed || (kind === 'image' && !canShowImage)) && <p>Preview unavailable. Download this file to open it.</p>}
         <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} photo={kind === 'image'} />
       </div>}
       <div id={actionsId} className="dialog-body" hidden={kind === 'image' && !actionsOpen}>

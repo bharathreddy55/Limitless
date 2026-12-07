@@ -74,9 +74,28 @@ export function formatSize(bytes: number) {
 const dateFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 export const formatDate = (time: number) => dateFormatter.format(time)
 
+const imageTypesByExtension: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
+  webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', heic: 'image/heic',
+  heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml',
+}
+
+export function photoMime(name: string, type: string | undefined) {
+  const mime = type?.split(';', 1)[0].trim().toLowerCase()
+  if (mime?.startsWith('image/')) return mime
+  if (mime && mime !== 'application/octet-stream') return undefined
+  const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase()
+  return extension && Object.hasOwn(imageTypesByExtension, extension) ? imageTypesByExtension[extension] : undefined
+}
+
+export function canPreviewImage(file: DisplayFile) {
+  const mime = photoMime(file.name, 'content' in file ? file.content.type : file.mime)
+  return /^image\/(png|x-png|jpe?g|gif|webp|avif|bmp)$/.test(mime ?? '')
+}
+
 export function fileKind(file: DisplayFile) {
   const mime = 'content' in file ? file.content.type : file.mime
-  if (/^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(mime)) return 'image'
+  if (photoMime(file.name, mime)) return 'image'
   if (/^video\/(mp4|webm|ogg|quicktime|x-m4v)$/.test(mime)) return 'video'
   if (mime === 'application/pdf') return 'pdf'
   if (mime === 'text/csv' || /\.csv$/i.test(file.name)) return 'sheet'

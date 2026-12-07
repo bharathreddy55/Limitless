@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "check": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
-    "verify:web": "npm run build && node --test tests/web-config.test.mjs tests/web-smoke.test.mjs tests/telegram-code.test.mjs tests/album-account-scope.test.mjs",
+    "verify:web": "npm run build && node --test tests/web-config.test.mjs tests/web-smoke.test.mjs tests/telegram-code.test.mjs tests/album-account-scope.test.mjs tests/photo-formats.test.mjs",
     "android:sync": "npm run build && node scripts/sync-mobile.mjs android",
     "android:setup-file": "node scripts/write-android-setup.mjs",
     "ios:sync": "npm run build && node scripts/sync-mobile.mjs ios",
