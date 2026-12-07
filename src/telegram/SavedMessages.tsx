@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
 import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
-import { FolderForm } from '../components'
+import { FolderForm, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { folderPaths, folderSegments, formatSize, isMedia, type Folder, type Theme } from '../library'
-import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramCovers, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, telegramMessageLocation,
-  updateTelegramMetadata, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
+import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readDeletedTelegramAlbums, readTelegramCovers, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, restoreTelegramIndex, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
+  updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramChatAddress, type TelegramIndexData, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
@@ -99,7 +99,7 @@ function UploadFilename({ job, label, disabled, onChange }: {
   </div>
 }
 
-export default function SavedMessages({ folders, theme, onTheme, themePending, onBack, onFoldersChanged, sharedLogin, onTabLogin }: {
+export default function SavedMessages({ folders: storedFolders, theme, onTheme, themePending, onBack, onFoldersChanged, sharedLogin, onTabLogin }: {
   folders: Folder[]
   theme: Theme
   onTheme: (theme: Theme) => void
@@ -140,7 +140,7 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   const [challenge, setChallenge] = useState<Challenge>()
   const [files, setFiles] = useState<SavedFile[]>([])
   const [metadata, setMetadata] = useState<TelegramMetadata[]>([])
-  const [groups, setGroups] = useState<TelegramSubgroup[]>([])
+  const [storedGroups, setGroups] = useState<TelegramSubgroup[]>([])
   const [sourceId, setSourceId] = useState<string>()
   const [albumId, setAlbumId] = useState<string | null>(null)
   const [albumIds, setAlbumIds] = useState<string[]>([])
@@ -150,7 +150,9 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   const [selection, setSelection] = useState<string>()
   const [linkedSearch, setLinkedSearch] = useState(false)
   const [linkedSelection, setLinkedSelection] = useState<{ file: SavedFile; chat: Pick<LinkedSearchMatch['chat'], 'title' | 'albumId'> }>()
-  const [archivedChats, setArchivedChats] = useState<ArchivedChat[]>([])
+  const [discoveredChats, setArchivedChats] = useState<ArchivedChat[]>([])
+  const [deletedAlbums, setDeletedAlbums] = useState<DeletedTelegramAlbum[]>([])
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [photoCounts, setPhotoCounts] = useState(new Map<number, PhotoCount | null>())
   const [photoRevision, setPhotoRevision] = useState(0)
   const [archiveStatus, setArchiveStatus] = useState('')
@@ -167,6 +169,22 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const { folders, groups, archivedChats } = useMemo(() => {
+    if (!deletedAlbums.length) return { folders: storedFolders, groups: storedGroups, archivedChats: discoveredChats }
+    const deletedKeys = new Set(deletedAlbums.map(item => item.key))
+    const isDeletedPath = (path: string[]) => path.some((_, index) => deletedKeys.has(albumPathCoverKey(path.slice(0, index + 1))))
+    const paths = folderSegments(storedFolders)
+    const hiddenFolders = new Set(storedFolders.filter(folder => isDeletedPath((paths.get(folder.id) ?? [folder.name]).map(albumLabel))).map(folder => folder.id))
+    const hiddenChats = new Set<number>()
+    const groups = storedGroups.filter(group => {
+      const hidden = hiddenFolders.has(group.albumId) || ('peer' in group && deletedKeys.has(albumChatCoverKey(group.peer.chatId)))
+      if (hidden && 'peer' in group) hiddenChats.add(group.peer.chatId)
+      return !hidden
+    })
+    const archivedChats = discoveredChats.filter(chat => !hiddenChats.has(chat.chatId)
+      && !deletedKeys.has(albumChatCoverKey(chat.chatId)) && !isDeletedPath(telegramAlbumPath(chat.title)))
+    return { folders: storedFolders.filter(folder => !hiddenFolders.has(folder.id)), groups, archivedChats }
+  }, [storedFolders, storedGroups, discoveredChats, deletedAlbums])
   const source = groups.find((group) => group.id === sourceId && group.state === 'archived')
   const album = folders.find((folder) => folder.id === albumId)
   const albumPhotos = source?.purpose === 'album-photos'
@@ -309,13 +327,14 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   }
 
   async function refreshOrganization(account: number) {
-    const [index, albumCovers] = await Promise.all([readTelegramIndex(account), readTelegramCovers(account)])
+    const [index, albumCovers, deleted] = await Promise.all([readTelegramIndex(account), readTelegramCovers(account), readDeletedTelegramAlbums(account)])
     if (!alive.current) return index
     onFoldersChanged(index.folders)
     setAlbumIds(index.albumIds)
     setMetadata(index.metadata)
     setGroups(index.subgroups)
     setCovers(albumCovers)
+    setDeletedAlbums(deleted)
     return index
   }
 
@@ -445,6 +464,8 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
     session.current = null
     setConnected(false)
     setCovers(new Map())
+    setDeletedAlbums([])
+    setConfirmDelete(false)
     setChallenge(undefined)
     setFiles([])
     setMetadata([])
@@ -587,6 +608,11 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
     if (!client || !name) return
     void run('Creating album…', 'Could not create this album. Try again.', async () => {
       const ancestors = archiveChat ? telegramAlbumPath(archiveChat.title) : archivePath
+      const localPath = !archiveChat && albumId ? folderSegments(folders).get(albumId) ?? [] : []
+      const key = albumPathCoverKey([...localPath, ...ancestors, name].map(albumLabel))
+      if (deletedAlbums.some(item => item.key === key)) {
+        throw new TelegramError('Restore the existing album from Deleted albums to use this name.')
+      }
       const path = await createTelegramAlbum(client.accountId, archiveChat ? null : albumId, ancestors, name)
       const folder = path.at(-1)
       if (!folder) throw new TelegramError('An album with that name already exists here.')
@@ -1058,6 +1084,21 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
   const currentChat = archiveChat ?? sourcePeer
   const currentPhotoCount = currentChat && photoCounts.get(currentChat.chatId)
 
+  async function updateDeletedAlbum(item: DeletedTelegramAlbum, deleted: boolean) {
+    const client = session.current
+    if (!client) return
+    let saved = false
+    await run(deleted ? 'Deleting album…' : 'Restoring album…', 'Could not update the album. Try again.', async () => {
+      await setTelegramAlbumDeleted(client.accountId, item, deleted)
+      if (session.current !== client) return
+      setDeletedAlbums(current => deleted ? [...current.filter(album => album.key !== item.key), item] : current.filter(album => album.key !== item.key))
+      setConfirmDelete(false)
+      saved = true
+    })
+    if (saved && deleted) parent.open()
+    if (saved) setNotice(deleted ? 'Album moved to Deleted albums.' : 'Album restored.')
+  }
+
   return <main className={`saved-workspace telegram-library telegram-shell${sidebarOpen ? '' : ' telegram-shell-collapsed'}`}>
     <header className="telegram-shell-header">
       <button className="icon-button telegram-sidebar-toggle" type="button" aria-expanded={sidebarOpen} aria-controls={sidebarId}
@@ -1110,6 +1151,8 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
         </div>
       </div>
       <div className="saved-actions">
+        {coverKey && <button className="button quiet" type="button" disabled={navigationDisabled}
+          onClick={() => { setError(''); setConfirmDelete(true) }}>Delete album</button>}
         {coverKey && <>
           <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => coverPicker.current?.click()}>
             <ImagePlus size={18} aria-hidden="true" /> {cover ? 'Change cover' : 'Add cover'}
@@ -1140,12 +1183,21 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
       </div>
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
-    {error && !selected && !creatingAlbum && <p className="error banner saved-feedback" role="alert">{error}</p>}
+    {error && !selected && !creatingAlbum && !confirmDelete && <p className="error banner saved-feedback" role="alert">{error}</p>}
     {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} photoCounts={photoCounts} showingPhotos={albumPhotos || Boolean(queue)}
       archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
       onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
       onFindArchive={(anchor, path, chat) => openArchive(path, chat, anchor)}
       busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />}
+    {!canGoBack && deletedAlbums.length > 0 && <details className="saved-card">
+      <summary>Deleted albums</summary>
+      <ul className="saved-subgroup-list">
+        {deletedAlbums.map(item => <li key={item.key}><span>{item.label}</span>
+          <button className="button" type="button" disabled={navigationDisabled}
+            aria-label={`Restore ${item.label}`} onClick={() => void updateDeletedAlbum(item, false)}>Restore</button>
+        </li>)}
+      </ul>
+    </details>}
     {!showAlbums && !archiveChat && archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
       <label htmlFor="telegram-chat">Telegram chat</label>
       <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
@@ -1267,6 +1319,18 @@ export default function SavedMessages({ folders, theme, onTheme, themePending, o
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {creatingAlbum && <FolderForm parentName={newAlbumParent} busy={Boolean(busy)} error={error} onCreate={createAlbum}
       onClose={() => { if (!pending.current) { setCreatingAlbum(false); setError('') } }} />}
+    {confirmDelete && coverKey && <Modal title={`Delete ${currentAlbum}?`}
+      onClose={() => { if (!pending.current) { setConfirmDelete(false); setError('') } }}>
+      <div className="dialog-body">
+        <p>This moves the album and its contents to Deleted albums in Limitless. You can restore them from the Albums home. Telegram keeps the original files and chats.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button className="button" type="button" data-initial-focus disabled={Boolean(busy)} onClick={() => { setConfirmDelete(false); setError('') }}>Cancel</button>
+          <button className="button danger" type="button" disabled={Boolean(busy)}
+            onClick={() => void updateDeletedAlbum({ key: coverKey, label: [...breadcrumbs.slice(1).map(crumb => crumb.name), currentAlbum].join(' / ') }, true)}>Delete album</button>
+        </div>
+      </div>
+    </Modal>}
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
       organizing={Boolean(busy)} organizeError={error} onClose={() => { setSelection(undefined); setLinkedSelection(undefined); setError('') }}
       onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }), selectedDefaultFolder)}

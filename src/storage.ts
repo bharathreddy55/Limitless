@@ -197,6 +197,19 @@ export function saveTelegramCover(account: number, key: string, image?: string) 
     else store.delete(id)
   })
 }
+
+export type DeletedTelegramAlbum = { key: string; label: string }
+const deletedAlbumPrefix = (account: number) => `telegram-deleted-album:${account}:`
+
+export const readDeletedTelegramAlbums = (account: number) => readPreferences<DeletedTelegramAlbum>(deletedAlbumPrefix(account))
+
+export function setTelegramAlbumDeleted(account: number, album: DeletedTelegramAlbum, deleted: boolean) {
+  return write('preferences', store => {
+    const key = deletedAlbumPrefix(account) + album.key
+    if (deleted) store.put(album, key)
+    else store.delete(key)
+  })
+}
 const subgroupKey = (account: number, group: Pick<TelegramSubgroup, 'albumId' | 'name' | 'purpose'>) =>
   subgroupPrefix(account) + JSON.stringify(group.purpose === 'album-photos'
     ? [group.albumId, null] : [group.albumId, group.name.toLowerCase()])
