@@ -568,11 +568,21 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         const third = await shared.newPage()
         await third.goto(origin)
         await albums(third).waitFor()
+        await shared.addInitScript(() => {
+          Object.defineProperty(window, 'SharedWorker', { configurable: true, value: undefined })
+        })
+        const newWindow = shared.waitForEvent('page')
+        await third.evaluate(() => {
+          window.open(location.href, '_blank', 'popup,noopener,width=900,height=760')
+        })
+        const fourth = await newWindow
+        await albums(fourth).waitFor({ timeout: 5000 })
+        assert.equal(await fourth.evaluate(() => window.codeRequests || 0), 0)
         const separateProfile = await browser.newPage()
         await separateProfile.goto(origin)
         await separateProfile.getByLabel('Phone number', { exact: true }).waitFor()
-        await second.locator('.account-actions summary').click()
-        await second.getByRole('button', { name: 'Sign out', exact: true }).click()
+        await fourth.locator('.account-actions summary').click()
+        await fourth.getByRole('button', { name: 'Sign out', exact: true }).click()
         await third.getByLabel('Phone number', { exact: true }).waitFor()
         await second.getByLabel('Phone number', { exact: true }).waitFor()
         await third.reload()

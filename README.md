@@ -16,7 +16,7 @@ The Android beta is available as a privately built APK. The iOS project can be i
 
 The local file manager includes a date-grouped photo and video gallery, albums, a file list, favorites, search, multi-file import, previews, and downloads. Files and appearance preferences are saved in IndexedDB for the browser profile and address you use.
 
-On Chrome, sign in once and open the same Limitless address in another tab or window in that profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open. Signing out in one tab signs out the others. Incognito windows and different Preview addresses have separate sign-ins.
+Sign in once and open the same Limitless address in another tab or window in that browser profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open, including when the browser blocks shared workers but allows tab messaging. Signing out in one tab signs out the others. Incognito windows and different site addresses have separate sign-ins. Use the stable branch Preview address across windows.
 
 See how to [browse Telegram albums](#browse-telegram-albums), including nested navigation, origin filters, and custom covers.
 
@@ -85,7 +85,7 @@ Use **Move to Deleted albums** inside a Telegram album to remove it and its desc
 
 Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selection from Telegram** asks for confirmation. For one photo, open the preview and choose **Delete image from Telegram** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.
 
-Open an album and choose **Add cover** to pick an image. Limitless crops it to a landscape thumbnail and displays it on the album card and in the album header. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
+Open an album and choose **Add cover** to pick an image. Limitless fits the full image on the album card and in the album header. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
 
 The shortcut rail stays visible while albums and photos scroll. Use it to open **Albums**, **Saved Messages**, **Search linked chats**, or **Local library**. The toggle to the right of the **Limitless** name closes the labeled sidebar. Use the toggle at the top of the rail to reopen it. On phones, the shortcuts run across the top and the labeled sidebar starts closed. The **Dark mode** switch lives in the sidebar and on the sign-in screen. Limitless remembers your theme choice in the current browser or app.
 
@@ -181,6 +181,6 @@ Use the `v0.1.0-rc.1` source tag to identify the candidate. Record the exact Pre
 | Android | Signed private APK, version code 3 | Keep a copy of your organization backup. For an in-place rollback, rebuild the known-good source with the same signing key and a higher version code. |
 | iOS | Xcode project, version 0.1.0 build 1 | Build the known-good source with the same bundle identifier and team and a higher build number. Restore your organization backup if needed. |
 
-Limitless contacts Telegram to authenticate and transfer files. Telegram holds your attachments. Limitless saves albums, tags, favorites, and subgroup links in the app or browser profile, and its backups cover that organization. Browser sign-in stays in the active tab. The mobile apps save sign-in using Android Keystore or iOS Keychain. See the [storage and transfer limits](PROJECT_PLAN.md#storage-and-free-tier-limits).
+Limitless contacts Telegram to authenticate and transfer files. Telegram holds your attachments. Limitless saves albums, tags, favorites, and subgroup links in the app or browser profile, and its backups cover that organization. Open tabs at the same address share browser sign-in in memory. The mobile apps save sign-in using Android Keystore or iOS Keychain. See the [storage and transfer limits](PROJECT_PLAN.md#storage-and-free-tier-limits).
 
 For support, record the build, platform, and steps to reproduce using disposable files. Keep credentials, codes, sessions, and private backups out of shared reports. Complete the [manual acceptance checklist](testingpendind.md) before widening private distribution. Store submission requires a separate distribution decision.
