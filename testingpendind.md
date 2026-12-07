@@ -6,6 +6,7 @@ Record the exact Preview commit or Android build before testing. Preserve histor
 
 - [ ] **Protected web Preview** · In a disposable profile, sign in to account A, create a disposable album, sign out, and sign in to account B. Check album search, archived imports, and the new-album parent picker for isolation. Sign back in to A and confirm that its album still exists.
 - [ ] **Physical Android** · On the APK built from the same commit, verify sign-in, nested album navigation, a disposable upload, a checksum-matched original download, network recovery, and sign-out. Record the Android and WebView versions.
+- [ ] **Browser and Android Back** · Open three levels of archived albums, then use browser Back and Forward on web and the system Back gesture on Android. Verify each return lands on the expected parent. Reload the web tab while another is signed in, and confirm the open album returns.
 - [ ] **Web to Android backup** · Add a cover and move a disposable album to Deleted albums. Save an encrypted backup from the Preview and restore it on Android using the same account. Check the cover and Deleted albums entry, repeat the restore, and confirm each appears once.
 - [ ] **Protected web Preview** · Verify real Telegram sign-in, a thumbnail, a PDF preview, and an original download with the deployed content policy. Test same-profile tab sharing and sign-out in Chrome, Firefox, and Safari. Where shared workers are unavailable, check that each tab signs in independently.
 

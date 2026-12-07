@@ -16,6 +16,7 @@ import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
 import { albumLabel, chatDisplayTitle, telegramAlbumPath } from './album-title'
+import { albumsHome, currentAlbumRoute, forgetAlbumRoute, recordAlbumRoute, type AlbumRoute } from './album-history'
 import { makeAlbumCover } from './album-cover'
 import { formatAlbumPhotos } from './album-photo-counts'
 import { useTelegramPhotoCounts } from './useTelegramPhotoCounts'
@@ -156,6 +157,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const [deletedAlbums, setDeletedAlbums] = useState<DeletedTelegramAlbum[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [archiveStatus, setArchiveStatus] = useState('')
+  const [archiveReady, setArchiveReady] = useState(false)
+  const [routeToOpen, setRouteToOpen] = useState<AlbumRoute>()
   const [archiveRevision, setArchiveRevision] = useState(0)
   const [archiveChat, setArchiveChat] = useState<ArchivedChat>()
   const [archivePath, setArchivePath] = useState<string[]>([])
@@ -206,12 +209,59 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     void client.archivedChats(request.signal).then(chats => {
       if (request.signal.aborted) return
       setArchivedChats(chats)
+      setArchiveReady(true)
       setArchiveStatus('')
     }).catch(reason => {
       if (!request.signal.aborted) setArchiveStatus(rpcFailure(reason, 'Could not read Archived Chats. Choose Refresh to try again.'))
     })
     return () => request.abort()
   }, [connected, archiveRevision])
+
+  useEffect(() => {
+    const client = session.current
+    if (!connected || !client) return
+    const read = () => setRouteToOpen(currentAlbumRoute(client.accountId))
+    read()
+    window.addEventListener('popstate', read)
+    return () => window.removeEventListener('popstate', read)
+  }, [connected])
+
+  useEffect(() => {
+    const client = session.current
+    if (!routeToOpen || !connected || !client || pending.current || queue) return
+    if (routeToOpen.kind === 'archive' && !archiveReady) return
+    setRouteToOpen(undefined)
+    setConfirmDelete(false)
+    setImagesToDelete(undefined)
+    setCreatingAlbum(false)
+    setLinkedSearch(false)
+    setLinkedSelection(undefined)
+    const fallback = () => {
+      recordAlbumRoute(client.accountId, albumsHome, true)
+      openAlbums(null, false)
+    }
+    if (routeToOpen.kind === 'chat') {
+      if (routeToOpen.sourceId && !groups.some(group => group.id === routeToOpen.sourceId && group.state === 'archived')) fallback()
+      else changeSource(routeToOpen.sourceId, false)
+      return
+    }
+    const { albumId: targetId } = routeToOpen
+    if (targetId && !folders.some(folder => folder.id === targetId)) { fallback(); return }
+    if (routeToOpen.kind === 'albums') {
+      if (targetId === null && albumId === null && !insideArchive && sourceId === undefined) return
+      openAlbums(targetId, false)
+      return
+    }
+    const { path, chatId } = routeToOpen
+    const chat = archivedChats.find(item => item.chatId === chatId)
+    const prefix = [...(targetId ? folderSegments(folders).get(targetId) ?? [] : []), ...path].map(albumLabel)
+    const branchExists = chatId === undefined && archivedChats.some(item => {
+      const names = telegramAlbumPath(item.title)
+      return prefix.every((name, index) => name === names[index])
+    })
+    if (chat || branchExists) openArchive(path, chat, targetId, false)
+    else fallback()
+  })
 
   const organizationBackup = useOrganizationBackup({ session, run, refreshOrganization, setNotice })
   const { photoCounts, refreshPhotoCounts } = useTelegramPhotoCounts(session, connected, archivedChats, groups)
@@ -432,11 +482,14 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   }
 
   function resetWorkspace() {
+    forgetAlbumRoute()
+    setRouteToOpen(undefined)
     setArchiveChat(undefined)
     setArchivePath([])
     setArchivedChats([])
     refreshPhotoCounts()
     setArchiveStatus('')
+    setArchiveReady(false)
     if (session.current?.authorized) {
       onTabLogin?.(null)
       setSharedEnded(true)
@@ -545,10 +598,11 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     contentPane.current?.scrollTo(0, 0)
   }
 
-  function openAlbums(id: string | null) {
+  function openAlbums(id: string | null, track = true) {
     if (pending.current || queue) return
     navigateAlbum(id)
     const client = session.current
+    if (client && track) recordAlbumRoute(client.accountId, { kind: 'albums', albumId: id })
     const photos = albumPhotoChat(groups, id)
     if (client && photos?.state === 'archived') {
       void run('Loading album photos…', 'Could not load album photos. Try refreshing.', async () => {
@@ -558,13 +612,14 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     }
   }
 
-  function openArchive(path: string[], chat?: ArchivedChat, anchor = albumId) {
+  function openArchive(path: string[], chat?: ArchivedChat, anchor = albumId, track = true) {
     if (pending.current || queue) return
-    if (!path.length && !chat) { openAlbums(anchor); return }
+    if (!path.length && !chat) { openAlbums(anchor, track); return }
     navigateAlbum(anchor)
     setArchivePath(path)
     setArchiveChat(chat)
     const client = session.current
+    if (client && track) recordAlbumRoute(client.accountId, { kind: 'archive', albumId: anchor, path, chatId: chat?.chatId })
     if (chat && client) void run('Loading album files…', 'Could not load this album. Choose Refresh to retry.', () => refresh(client, chat))
   }
 
@@ -602,17 +657,19 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       setStoredFolders(current => [...new Map([...current, ...path].map(item => [item.id, item])).values()])
       setAlbumIds(ids => [...new Set([...ids, ...path.map(item => item.id)])])
       setCreatingAlbum(false)
+      recordAlbumRoute(client.accountId, { kind: 'albums', albumId: folder.id })
       navigateAlbum(folder.id)
     })
   }
 
-  function changeSource(id: string) {
+  function changeSource(id: string, track = true) {
     const client = session.current
     if (!client || queue || id === sourceId) return
     const next = groups.find((group) => group.id === id)
     if (id && next?.state !== 'archived') return
     void run('Opening Telegram chat…', 'Could not open this Telegram chat.', async () => {
       await refresh(client, next?.state === 'archived' ? next.peer : null)
+      if (track) recordAlbumRoute(client.accountId, { kind: 'chat', sourceId: id })
       setArchiveChat(undefined)
       setArchivePath([])
       setSourceId(id)

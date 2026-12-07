@@ -99,6 +99,8 @@ Telegram stores the connected files. The local library’s albums are available 
 
 Telegram albums and local albums have separate storage. On the first open after upgrading, Limitless moves previously linked folders into their Telegram account and preserves the folders used by local files. The updated browser database uses version 2. To roll back to a build using database version 1, use a separate browser profile and restore a backup created by that earlier build.
 
+Album navigation uses your tab’s history. Use browser Back and Forward or Android’s system Back to revisit albums. Reloading returns to the album once the same Telegram account is connected. The browser address keeps album titles private.
+
 New organization backups include album covers and the Deleted albums list in both JSON exports and encrypted Telegram backups. Limitless can still open version 1 backups. An older build that supports only version 1 requires an earlier export.
 
 Use **Choose files** to stage one or more files for the current Telegram chat. During review, edit each filename, use **Add more files** to extend the batch, or select **Remove** beside a file to leave it out. Select **Send** to upload the files one at a time. Limitless sends each file with the name you entered and keeps its original contents. If an upload stops, retry the current file while the workspace is open. Files already confirmed stay in Telegram. Use **Load older messages** to browse additional pages.
