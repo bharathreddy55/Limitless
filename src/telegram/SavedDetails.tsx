@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Download, FileImage, FolderInput, Heart } from 'lucide-react'
+import { Download, FileImage, FolderInput, Heart, Trash2 } from 'lucide-react'
 import { DeviceFileActions, FileBadge, Modal, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
 import { isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
@@ -81,7 +81,7 @@ function DownloadVerification({ content }: { content: Blob }) {
   </details>
 }
 
-export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onFavorite, onClose, onPrevious, onNext,
+export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onFavorite, onDelete, onClose, onPrevious, onNext,
   navigationMessage, organizing, organizeError }: {
   file: SavedFile & { tags?: string[] }
   session: SavedSession
@@ -90,6 +90,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   onMove: (folderId: string | null) => void
   onTags: (tags: string) => void
   onFavorite: () => void
+  onDelete: () => void
   onClose: () => void
   onPrevious?: () => void
   onNext?: () => void
@@ -232,6 +233,9 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
       {error && <p className="error" role="alert">{error}</p>}
       {organizeError && <p className="error" role="alert">{organizeError}</p>}
       <div className="dialog-actions">
+        {image && <button className="button quiet" type="button" disabled={organizing || Boolean(active)} onClick={onDelete}>
+          <Trash2 size={17} aria-hidden="true" /> Delete image
+        </button>}
         {image && <button className={file.favorite ? 'button is-favorite' : 'button'} type="button" onClick={onFavorite} aria-pressed={file.favorite} disabled={organizing}>
           <Heart size={17} aria-hidden="true" /> Favorite
         </button>}

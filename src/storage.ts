@@ -92,7 +92,8 @@ async function write(store: Store, operation: (store: IDBObjectStore) => void) {
 
 export const addFiles = (files: LibraryFile[]) => write('files', (store) => files.forEach((file) => store.add(file)))
 export const putFile = (file: LibraryFile) => write('files', (store) => store.put(file))
-export const removeFile = (id: string) => write('files', (store) => store.delete(id))
+export const removeFiles = (ids: string[]) => write('files', store => ids.forEach(id => store.delete(id)))
+export const removeFile = (id: string) => removeFiles([id])
 const albumNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 export async function addFolder(folder: Folder, telegramAccount?: number) {

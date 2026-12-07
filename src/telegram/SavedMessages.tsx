@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
 import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
-import { FolderForm, Modal } from '../components'
+import { DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, type Folder, type Theme } from '../library'
@@ -163,6 +163,8 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   const [archivePath, setArchivePath] = useState<string[]>([])
   const insideArchive = Boolean(archiveChat || archivePath.length)
   const [batch, setBatch] = useState<Set<string>>()
+  const [selectingImages, setSelectingImages] = useState(false)
+  const [imagesToDelete, setImagesToDelete] = useState<SavedFile[]>()
   const [backup, setBackup] = useState<TelegramIndexData>()
   const [encryptedUpload, setEncryptedUpload] = useState<EncryptedUpload>()
   const [search, setSearch] = useState('')
@@ -482,6 +484,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     setLinkedSearch(false)
     setLinkedSelection(undefined)
     setBatch(undefined)
+    setImagesToDelete(undefined)
     setBackup(undefined)
     setEncryptedUpload(undefined)
     setQueue(undefined)
@@ -958,8 +961,11 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     (filter === 'all' || (filter === 'favorites' ? file.favorite : file.folderId === filter)) &&
     (!tagFilter || file.tags?.includes(tagFilter))
   const visible = items.filter(matchesFilters)
-  const media = visible.filter(isMedia)
-  const documents = visible.filter((file) => !isMedia(file))
+  const imageBatch = batch && selectingImages
+  const visibleImages = visible.filter(file => fileKind(file) === 'image')
+  const selectedImages = imageBatch ? files.filter(file => batch.has(file.id) && fileKind(file) === 'image') : []
+  const media = imageBatch ? visibleImages : visible.filter(isMedia)
+  const documents = imageBatch ? [] : visible.filter((file) => !isMedia(file))
   const openFile = (file: SavedFile) => {
     if (batch) {
       const next = new Set(batch)
@@ -972,8 +978,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     setPhotoNavigationMessage('')
     setSelection(file.id)
   }
-  const photos = selected && !linkedSelection && fileKind(selected) === 'image'
-    ? media.filter(file => fileKind(file) === 'image') : []
+  const photos = selected && !linkedSelection && fileKind(selected) === 'image' ? visibleImages : []
   const photoIndex = selected ? photos.findIndex(file => file.id === selected.id) : -1
   const previousPhoto = photoIndex > 0 ? photos[photoIndex - 1] : undefined
   const nextPhoto = photoIndex >= 0 ? photos[photoIndex + 1] : undefined
@@ -1009,6 +1014,45 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
         throw reason
       } finally {
         if (photoPageRequest.current === request) photoPageRequest.current = null
+      }
+    })
+  }
+
+  function askToDeleteImages(targets: SavedFile[]) {
+    setError('')
+    setImagesToDelete(targets)
+  }
+
+  function closeImageDeletion() {
+    if (pending.current) return
+    setImagesToDelete(undefined)
+    setError('')
+  }
+
+  function deleteSelectedImages() {
+    if (!client || !imagesToDelete?.length) return
+    void run('Deleting images…', 'Could not confirm deletion in Telegram. Refresh the album or try again.', async () => {
+      let removedCount = 0
+      try {
+        await client.deleteImages(imagesToDelete, ids => {
+          if (session.current !== client) return
+          const removed = new Set(ids)
+          removedCount += ids.length
+          setFiles(current => current.filter(file => !removed.has(file.id)))
+          setBatch(current => current && new Set([...current].filter(id => !removed.has(id))))
+          setImagesToDelete(current => current?.filter(file => !removed.has(file.id)))
+          if (selection && removed.has(selection)) setSelection(undefined)
+          if (linkedSelection && removed.has(linkedSelection.file.id)) {
+            setLinkedSelection(undefined)
+            setLinkedSearch(false)
+          }
+        })
+        if (session.current !== client) return
+        setImagesToDelete(undefined)
+        if (imageBatch) setBatch(undefined)
+        setNotice(`${removedCount} ${removedCount === 1 ? 'image' : 'images'} removed from Telegram.`)
+      } finally {
+        if (removedCount && session.current === client) setPhotoRevision(value => value + 1)
       }
     })
   }
@@ -1197,6 +1241,9 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
         </div>
       </div>
       <div className="saved-actions">
+        {canGoBack && !batch && <button className="button" type="button"
+          disabled={navigationDisabled || !visibleImages.length}
+          onClick={() => { setSelectingImages(true); setBatch(new Set()) }}>Select images</button>}
         {coverKey && <button className="button quiet" type="button" disabled={navigationDisabled}
           onClick={() => { setError(''); setConfirmDelete(true) }}>Delete album</button>}
         {coverKey && <>
@@ -1229,7 +1276,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       </div>
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
-    {error && !selected && !creatingAlbum && !confirmDelete && <p className="error banner saved-feedback" role="alert">{error}</p>}
+    {error && !selected && !creatingAlbum && !confirmDelete && !imagesToDelete && <p className="error banner saved-feedback" role="alert">{error}</p>}
     {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} photoCounts={photoCounts} showingPhotos={albumPhotos || Boolean(queue)}
       archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
       onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
@@ -1328,7 +1375,8 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
         <option value="">All tags</option>
         {tags.map((tag) => <option key={tag}>{tag}</option>)}
       </select></label>}
-      {!batch && <button className="button" disabled={Boolean(busy) || !visible.length} onClick={() => setBatch(new Set())}>Select files</button>}
+      {!batch && <button className="button" disabled={Boolean(busy) || !visible.length}
+        onClick={() => { setSelectingImages(false); setBatch(new Set()) }}>Select files</button>}
     </div>}
     {!insideArchive && <div className="saved-management">
       <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}
@@ -1340,7 +1388,10 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     </div>}
     {!browsingAlbums && <>
     {albumPhotos && <h2 className="saved-photo-heading">Photos</h2>}
-    {batch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
+    {imageBatch && client && <ImageSelectionActions count={selectedImages.length} busy={Boolean(busy)}
+      onDelete={() => askToDeleteImages(selectedImages)} onDone={() => setBatch(undefined)}
+      zip={<BatchDownload files={selectedImages} session={client} disabled={Boolean(busy)} zipOnly />} />}
+    {batch && !imageBatch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
       download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
       onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
       onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
@@ -1383,8 +1434,11 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       onPrevious={previousPhoto ? () => openFile(previousPhoto) : undefined}
       onNext={nextPhoto ? () => openFile(nextPhoto) : photoIndex >= 0 && offset ? openOlderPhoto : undefined}
       onFavorite={() => organize([selected.id], (record) => ({ ...record, favorite: !record.favorite }), selectedDefaultFolder)}
+      onDelete={() => askToDeleteImages([selected])}
       onMove={(folderId) => organize([selected.id], (record) => ({ ...record, folderId }), selectedDefaultFolder)}
       onTags={(input) => organize([selected.id], (record) => ({ ...record, tags: parseTags(input) }), selectedDefaultFolder)} />}
+    {imagesToDelete && imagesToDelete.length > 0 && <DeleteImagesDialog telegram names={imagesToDelete.map(file => file.name)}
+      busy={Boolean(busy)} error={error} onConfirm={deleteSelectedImages} onClose={closeImageDeletion} />}
     </div>
   </main>
 }

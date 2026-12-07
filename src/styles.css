@@ -238,6 +238,12 @@ h1, h2, p { margin: 0; }
 .dialog-body > label, .dialog-body legend { color: var(--muted); font-size: .88rem; font-weight: 650; }
 .dialog-body > input, .move-control select { min-width: 0; min-height: 2.75rem; padding: .62rem .68rem; border: 1px solid var(--field-line); border-radius: .7rem; background: var(--surface); color: var(--text); }
 .dialog-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .53rem; margin-top: .3rem; }
+.image-selection-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-block: .75rem; padding: .65rem;
+  border: 1px solid var(--line); border-radius: .75rem; background: var(--surface);
+}
+.image-selection-actions > span { margin-inline-end: auto; color: var(--muted); font-size: .88rem; }
+.image-delete-name { overflow-wrap: anywhere; font-weight: 650; }
 .file-actions .quiet, .remove-text { margin-right: auto; }
 .remove-text, .error { color: var(--danger); font-size: .87rem; }
 .theme-choices { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .52rem; padding: .6rem 0 .1rem; border: 0; margin: 0; }

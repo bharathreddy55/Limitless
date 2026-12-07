@@ -79,6 +79,8 @@ Open a card to browse its child albums, subgroups, or files. Use **Back** to ret
 
 Use **Delete album** inside an album to remove it and its descendants from the Telegram album browser on this device. Restore them from **Deleted albums** on the Albums home. Telegram keeps the original files and chats.
 
+Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selected images** asks for confirmation. For one photo, open the preview and choose **Delete image** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.
+
 Open an album and choose **Add cover** to pick an image. Limitless crops it to a landscape thumbnail and displays it on the album card and in the album header. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
 
 Use the icon beside the **Limitless** logo to hide or show the sidebar. The sidebar includes **Albums**, **Saved Messages**, **Search linked chats**, and **Local library**. The **Dark mode** switch is available in the sidebar and on the sign-in screen. Turn it off for light mode. Limitless remembers your choice in the current browser or app.

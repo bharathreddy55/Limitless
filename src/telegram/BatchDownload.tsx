@@ -5,7 +5,7 @@ import { DeviceFileActions, Modal, useObjectUrl } from '../components'
 import { describeFailure } from './connection'
 import { formatSize } from '../library'
 import { createBatchDownload, type BatchTransfer, type DownloadedFile } from './batch-files'
-import { createTelegramZip } from './create-zip'
+import { createZip } from './create-zip'
 import type { SavedFile, SavedSession } from './saved-client'
 
 const archiveName = 'limitless-files.zip'
@@ -25,7 +25,7 @@ function OriginalFile({ file, content }: DownloadedFile) {
   </li>
 }
 
-export function BatchDownload({ files, session, disabled }: { files: SavedFile[]; session: SavedSession; disabled: boolean }) {
+export function BatchDownload({ files, session, disabled, zipOnly = false }: { files: SavedFile[]; session: SavedSession; disabled: boolean; zipOnly?: boolean }) {
   const transfer = useRef<AbortController | null>(null)
   const batch = useRef<BatchTransfer | null>(null)
   const [format, setFormat] = useState<Format>()
@@ -61,7 +61,7 @@ export function BatchDownload({ files, session, disabled }: { files: SavedFile[]
         setStatus(`Downloading ${index + 1} of ${job.count} · ${filename}`)
       })
       if (nextFormat === 'zip') {
-        const content = await createTelegramZip(downloads, controller.signal)
+        const content = await createZip(downloads, controller.signal)
         if (transfer.current === controller) setResult({ format: 'zip', content })
       } else {
         const originals: DownloadedFile[] = []
@@ -97,11 +97,11 @@ export function BatchDownload({ files, session, disabled }: { files: SavedFile[]
 
   return <>
     <button className="button" disabled={disabled || !files.length} onClick={() => void prepare('zip', createBatchDownload(session, files))}>
-      <Archive size={16} aria-hidden="true" /> Download ZIP
+      <Archive size={16} aria-hidden="true" /> {zipOnly ? 'Generate ZIP' : 'Download ZIP'}
     </button>
-    <button className="button" disabled={disabled || !files.length} onClick={() => void prepare('originals', createBatchDownload(session, files))}>
+    {!zipOnly && <button className="button" disabled={disabled || !files.length} onClick={() => void prepare('originals', createBatchDownload(session, files))}>
       <Download size={16} aria-hidden="true" /> Download originals
-    </button>
+    </button>}
     {format && <Modal title={format === 'zip' ? 'Download selected files' : 'Download original files'} onClose={close}>
       <div className="dialog-body">
         {status && <p className="file-meta" role="status">{status}</p>}

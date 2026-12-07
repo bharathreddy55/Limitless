@@ -107,6 +107,40 @@ export function FolderForm({ busy, error, onCreate, onClose, parentName }: {
   )
 }
 
+export function ImageSelectionActions({ count, busy, onDelete, onDone, zip }: {
+  count: number; busy: boolean; onDelete: () => void; onDone: () => void; zip: ReactNode
+}) {
+  return <section className="image-selection-actions" aria-label="Selected images">
+    <span role="status">{count} selected</span>
+    <button className="button danger" type="button" disabled={busy || !count} onClick={onDelete}>
+      <Trash2 size={17} aria-hidden="true" /> Delete selected images
+    </button>
+    {zip}
+    <button className="button" type="button" disabled={busy} onClick={onDone}>Done</button>
+  </section>
+}
+
+export function DeleteImagesDialog({ names, telegram, busy, error, onConfirm, onClose }: {
+  names: string[]; telegram?: boolean; busy: boolean; error: string; onConfirm: () => void; onClose: () => void
+}) {
+  const single = names.length === 1
+  return <Modal title={single ? 'Delete image?' : `Delete ${names.length} images?`} onClose={onClose}>
+    <div className="dialog-body">
+      {single && <p className="image-delete-name">{names[0]}</p>}
+      <p>{telegram
+        ? 'This permanently deletes the selected image messages from their Telegram chat.'
+        : 'This permanently deletes the selected copies from your local Limitless library.'}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button className="button" type="button" data-initial-focus disabled={busy} onClick={onClose}>Cancel</button>
+        <button className="button danger" type="button" disabled={busy} onClick={onConfirm}>
+          {single ? 'Delete image' : `Delete ${names.length} images`}
+        </button>
+      </div>
+    </div>
+  </Modal>
+}
+
 const themeOptions = [
   { id: 'system', label: 'System', icon: Monitor },
   { id: 'light', label: 'Light', icon: Sun },
@@ -225,13 +259,13 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
         <div className="dialog-actions file-actions">
           {confirm ? (
             <>
-              <span className="remove-text">Remove this file from your library?</span>
+              <span className="remove-text">{kind === 'image' ? 'Delete this image from your local library?' : 'Remove this file from your library?'}</span>
               <button className="button" onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
-              <button className="button danger" onClick={onRemove} disabled={busy}>Remove file</button>
+              <button className="button danger" onClick={onRemove} disabled={busy}>{kind === 'image' ? 'Confirm deletion' : 'Remove file'}</button>
             </>
           ) : (
             <>
-              <button className="button quiet" onClick={() => setConfirm(true)} disabled={busy}><Trash2 size={17} /> Remove</button>
+              <button className="button quiet" onClick={() => setConfirm(true)} disabled={busy}><Trash2 size={17} /> {kind === 'image' ? 'Delete image' : 'Remove'}</button>
               <button className={file.favorite ? 'button is-favorite' : 'button'} onClick={onFavorite}
                 aria-pressed={file.favorite} disabled={busy}><Heart size={17} /> Favorite</button>
               {isNativeApp ? <DeviceFileActions key={file.id} content={file.content} name={file.name} disabled={busy} />

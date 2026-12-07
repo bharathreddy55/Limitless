@@ -1,10 +1,9 @@
-import type { DownloadedFile } from './batch-files'
-import type { SavedFile } from './saved-client'
+type ZipEntry = { file: { name: string; messageId?: number }; content: Blob }
 
-function entryName(file: SavedFile, used: Set<string>) {
+function entryName(file: ZipEntry['file'], used: Set<string>) {
   // Keep every entry at the archive root and give it a usable Windows filename.
   let name = file.name.replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').trim().replace(/[. ]+$/u, '')
-  if (!name) name = `file-${file.messageId}`
+  if (!name) name = file.messageId === undefined ? 'file' : `file-${file.messageId}`
   if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)(?:\.|$)/iu.test(name)) name = `_${name}`
   const dot = name.lastIndexOf('.')
   const base = dot > 0 ? name.slice(0, dot) : name
@@ -18,7 +17,7 @@ function entryName(file: SavedFile, used: Set<string>) {
   return candidate
 }
 
-export async function createTelegramZip(downloads: AsyncIterable<DownloadedFile>, signal: AbortSignal) {
+export async function createZip(downloads: Iterable<ZipEntry> | AsyncIterable<ZipEntry>, signal: AbortSignal) {
   const { BlobReader, BlobWriter, ZipWriter } = await import('@zip.js/zip.js')
   signal.throwIfAborted()
   const archive = new ZipWriter(new BlobWriter('application/zip'), { level: 0, useWebWorkers: false })
