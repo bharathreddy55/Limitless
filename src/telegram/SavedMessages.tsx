@@ -1221,13 +1221,13 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   }
 
   return <main className={`saved-workspace telegram-library telegram-shell${sidebarOpen ? '' : ' telegram-shell-collapsed'}`}>
-    <header className="telegram-shell-header">
+    <header className="telegram-sidebar-header">
+      <div className="brand"><span className="brand-icon"><Infinity size={21} aria-hidden="true" /></span> Limitless</div>
       <button className="icon-button telegram-sidebar-toggle" type="button" aria-expanded={sidebarOpen} aria-controls={sidebarId}
         aria-label={sidebarAction} title={sidebarAction}
         onClick={() => setSidebarOpen(open => !open)}>
         {sidebarOpen ? <PanelLeftClose size={18} aria-hidden="true" /> : <PanelLeftOpen size={18} aria-hidden="true" />}
       </button>
-      <div className="brand"><span className="brand-icon"><Infinity size={21} aria-hidden="true" /></span> Limitless</div>
     </header>
     <nav aria-label="Quick navigation" className="telegram-shortcuts">
       {libraryLinks.map(({ shortcut, icon: Icon, current, open }) => <button key={shortcut} className="icon-button"
