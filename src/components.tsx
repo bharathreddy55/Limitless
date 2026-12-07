@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Archive, ChevronLeft, ChevronRight, Download, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
+import { Archive, ChevronLeft, ChevronRight, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
 import { deviceName, deviceSaveLabel, exportDeviceFile, isNativeApp } from './native-device'
-import { fileKind, folderPaths, formatDate, formatSize, type DisplayFile, type Folder, type LibraryFile, type Theme } from './library'
+import { canPreviewImage, fileKind, folderPaths, formatDate, formatSize, type DisplayFile, type Folder, type LibraryFile, type Theme } from './library'
 
 const fileIcons = { image: FileImage, video: Film, pdf: FileText, sheet: FileSpreadsheet, text: FileText, other: File }
 
@@ -48,12 +48,13 @@ export function DeviceFileActions({ content, name, disabled = false }: { content
   </>
 }
 
-export function Modal({ title, children, onClose, wide = false, media = false, onKeyDown }: {
+export function Modal({ title, children, onClose, wide = false, media = false, photoActions, onKeyDown }: {
   title: string
   children: ReactNode
   onClose: () => void
   wide?: boolean
   media?: boolean
+  photoActions?: { panelId: string; open: boolean; onToggle: () => void }
   onKeyDown?: (event: KeyboardEvent<HTMLDialogElement>) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -65,12 +66,16 @@ export function Modal({ title, children, onClose, wide = false, media = false, o
     return () => dialog.close()
   }, [])
   return (
-    <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${media ? ' media-dialog' : ''}`} aria-labelledby={titleId}
+    <dialog ref={ref} className={`dialog${wide ? ' wide' : ''}${media ? ' media-dialog' : ''}${photoActions ? ' photo-dialog' : ''}`} aria-labelledby={titleId}
       onKeyDown={onKeyDown}
       onCancel={(event) => { event.preventDefault(); onClose() }}>
       <header className="dialog-header">
-        <h2 id={titleId}>{title}</h2>
-        <button className="icon-button" type="button" aria-label="Close dialog" onClick={onClose}><X size={20} /></button>
+        <h2 id={titleId} className={photoActions ? 'sr-only' : undefined}>{title}</h2>
+        {photoActions && <button className="icon-button" type="button" aria-label="Photo actions" title="Photo actions"
+          aria-expanded={photoActions.open} aria-controls={photoActions.panelId} onClick={photoActions.onToggle}>
+          <Ellipsis size={22} aria-hidden="true" />
+        </button>}
+        <button className="icon-button" type="button" aria-label="Close dialog" onClick={onClose}><X size={20} aria-hidden="true" /></button>
       </header>
       {children}
     </dialog>
@@ -100,6 +105,42 @@ export function FolderForm({ busy, error, onCreate, onClose, parentName }: {
       </form>
     </Modal>
   )
+}
+
+export function ImageSelectionActions({ count, telegram, busy, onDelete, onDone, zip }: {
+  count: number; telegram?: boolean; busy: boolean; onDelete: () => void; onDone: () => void; zip: ReactNode
+}) {
+  return <section className="image-selection-actions" aria-label="Selected images">
+    <span role="status">{count} selected</span>
+    <button className="button danger" type="button" disabled={busy || !count} onClick={onDelete}>
+      <Trash2 size={17} aria-hidden="true" /> {telegram ? 'Delete selection from Telegram' : 'Delete selected images'}
+    </button>
+    {zip}
+    <button className="button" type="button" disabled={busy} onClick={onDone}>Done</button>
+  </section>
+}
+
+export function DeleteImagesDialog({ names, telegram, busy, error, onConfirm, onClose }: {
+  names: string[]; telegram?: boolean; busy: boolean; error: string; onConfirm: () => void; onClose: () => void
+}) {
+  const single = names.length === 1
+  const label = single ? 'Delete image' : `Delete ${names.length} images`
+  const action = telegram ? `${label} from Telegram` : label
+  return <Modal title={action + '?'} onClose={onClose}>
+    <div className="dialog-body">
+      {single && <p className="image-delete-name">{names[0]}</p>}
+      <p>{telegram
+        ? 'This permanently deletes the selected image messages from their Telegram chat.'
+        : 'This permanently deletes the selected copies from your local Limitless library.'}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button className="button" type="button" data-initial-focus disabled={busy} onClick={onClose}>Cancel</button>
+        <button className="button danger" type="button" disabled={busy} onClick={onConfirm}>
+          {action}
+        </button>
+      </div>
+    </div>
+  </Modal>
 }
 
 const themeOptions = [
@@ -138,6 +179,30 @@ export function Settings({ theme, onTheme, onClose, busy, error }: {
   )
 }
 
+export function PreviewArrows({ onPrevious, onNext, disabled, photo }: {
+  onPrevious?: () => void
+  onNext?: () => void
+  disabled?: boolean
+  photo?: boolean
+}) {
+  return <>
+    {onPrevious && <button type="button" className="viewer-arrow previous" aria-label={photo ? 'Previous photo' : 'Previous item'}
+      disabled={disabled} onClick={onPrevious}><ChevronLeft size={24} aria-hidden="true" /></button>}
+    {onNext && <button type="button" className="viewer-arrow next" aria-label={photo ? 'Next photo' : 'Next item'}
+      disabled={disabled} onClick={onNext}><ChevronRight size={24} aria-hidden="true" /></button>}
+  </>
+}
+
+export function handlePreviewArrows(event: KeyboardEvent<HTMLDialogElement>, onPrevious?: () => void, onNext?: () => void) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+    (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, video, [contenteditable]'))) return
+  const open = event.key === 'ArrowLeft' ? onPrevious : event.key === 'ArrowRight' ? onNext : undefined
+  if (open) {
+    event.preventDefault()
+    open()
+  }
+}
+
 export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavorite, onPrevious, onNext, busy, error }: {
   file: LibraryFile
   folders: Folder[]
@@ -153,30 +218,28 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
   const url = useObjectUrl(file.content)
   const [confirm, setConfirm] = useState(false)
   const [mediaFailed, setMediaFailed] = useState(false)
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const actionsId = useId()
   const folderField = useId()
   const kind = fileKind(file)
   const media = kind === 'image' || kind === 'video'
+  const canShowImage = kind === 'image' && canPreviewImage(file)
 
   function browse(event: KeyboardEvent<HTMLDialogElement>) {
-    if (confirm || (event.target instanceof HTMLElement && event.target.closest('input, select, video'))) return
-    const open = event.key === 'ArrowLeft' ? onPrevious : event.key === 'ArrowRight' ? onNext : undefined
-    if (open) {
-      event.preventDefault()
-      open()
-    }
+    if (!confirm && !busy) handlePreviewArrows(event, onPrevious, onNext)
   }
 
   return (
-    <Modal title={file.name} onClose={onClose} wide media={media} onKeyDown={browse}>
+    <Modal title={file.name} onClose={onClose} wide media={media} onKeyDown={browse}
+      photoActions={kind === 'image' ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
       {media && <div className="media-stage">
-        {url && !mediaFailed && kind === 'image' && <img src={url} alt={file.name} onError={() => setMediaFailed(true)} />}
+        {url && !mediaFailed && canShowImage && <img src={url} alt={file.name} onError={() => setMediaFailed(true)} />}
         {url && !mediaFailed && kind === 'video' && <video src={url} controls playsInline preload="metadata"
           aria-label={file.name} onError={() => setMediaFailed(true)} />}
-        {mediaFailed && <p>Preview unavailable. Download this file to open it.</p>}
-        {onPrevious && <button className="viewer-arrow previous" aria-label="Previous item" onClick={onPrevious}><ChevronLeft size={24} /></button>}
-        {onNext && <button className="viewer-arrow next" aria-label="Next item" onClick={onNext}><ChevronRight size={24} /></button>}
+        {(mediaFailed || (kind === 'image' && !canShowImage)) && <p>Preview unavailable. Download this file to open it.</p>}
+        <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} photo={kind === 'image'} />
       </div>}
-      <div className="dialog-body">
+      <div id={actionsId} className="dialog-body" hidden={kind === 'image' && !actionsOpen}>
         {url && kind === 'pdf' && (
           <object className="pdf-preview" data={url} type="application/pdf" aria-label={`Preview of ${file.name}`}>
             <p>PDF preview is unavailable in this browser. Use Download to open the file.</p>
@@ -199,13 +262,13 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
         <div className="dialog-actions file-actions">
           {confirm ? (
             <>
-              <span className="remove-text">Remove this file from your library?</span>
+              <span className="remove-text">{kind === 'image' ? 'Delete this image from your local library?' : 'Remove this file from your library?'}</span>
               <button className="button" onClick={() => setConfirm(false)} disabled={busy}>Cancel</button>
-              <button className="button danger" onClick={onRemove} disabled={busy}>Remove file</button>
+              <button className="button danger" onClick={onRemove} disabled={busy}>{kind === 'image' ? 'Confirm deletion' : 'Remove file'}</button>
             </>
           ) : (
             <>
-              <button className="button quiet" onClick={() => setConfirm(true)} disabled={busy}><Trash2 size={17} /> Remove</button>
+              <button className="button quiet" onClick={() => setConfirm(true)} disabled={busy}><Trash2 size={17} /> {kind === 'image' ? 'Delete image' : 'Remove'}</button>
               <button className={file.favorite ? 'button is-favorite' : 'button'} onClick={onFavorite}
                 aria-pressed={file.favorite} disabled={busy}><Heart size={17} /> Favorite</button>
               {isNativeApp ? <DeviceFileActions key={file.id} content={file.content} name={file.name} disabled={busy} />

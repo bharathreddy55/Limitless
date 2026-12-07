@@ -64,7 +64,7 @@ export function IndexBackup({ draft, busy, onExport, onChoose, onRestore, onCanc
 } & EncryptedBackupProps) {
   return <details className="saved-card saved-subgroups">
     <summary>Organization backup</summary>
-    <p>Back up this account’s album assignments, tags, favorites, and Telegram subgroup links.</p>
+    <p>Back up this account’s album assignments, tags, favorites, subgroup links, covers, and Deleted albums list.</p>
     <div className="saved-backup-actions">
       <button className="button" disabled={busy} onClick={onExport}>Export backup</button>
       <label className="button saved-file-input">Choose backup
@@ -79,6 +79,7 @@ export function IndexBackup({ draft, busy, onExport, onChoose, onRestore, onCanc
     <EncryptedBackup busy={busy} {...encrypted} />
     {draft && <div className="saved-backup-preview">
       <p>{draft.folders.length} albums · {draft.subgroups.length} subgroup links · {draft.metadata.length} file records</p>
+      <p>{draft.covers.length} album covers · {draft.deletedAlbums.length} entries in Deleted albums</p>
       <p>Restoring merges the backup with your current organization and keeps existing records.</p>
       <div className="saved-actions">
         <button className="button primary" disabled={busy} onClick={onRestore}>Restore backup</button>

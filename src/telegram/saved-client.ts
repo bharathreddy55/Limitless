@@ -1,10 +1,11 @@
 import { InputMedia, Long, Photo, RawDocument, networkMiddlewares, tl, type Chat, type FileLocation, type Message } from '@mtcute/web'
 import { createConnection, TelegramError } from './connection'
 import { deviceName, nativeDevice, isNativeApp } from '../native-device'
-import type { RemoteDisplayFile } from '../library'
+import { fileKind, photoMime, type RemoteDisplayFile } from '../library'
 import type { TelegramChatAddress } from '../storage'
 import { encryptedIndexCaption, encryptedIndexFilename, encryptedIndexSizeLimit } from './encrypted-index'
 import { canResumeUpload, createUploadParts } from './resumable-upload'
+import type { PhotoCount } from './album-photo-counts'
 
 const PAGE_SIZE = 30
 export const downloadLimit = 100 * 1024 * 1024
@@ -262,6 +263,66 @@ export async function createSavedSession() {
       const { media } = stored
       if (media.fileSize !== undefined && media.fileSize > encryptedIndexSizeLimit) throw new TelegramError('The encrypted backup exceeds the size limit.')
       return downloadWithin(media, 'application/octet-stream', encryptedIndexSizeLimit, AbortSignal.timeout(120000), 30000)
+    },
+
+    async deleteImages(files: SavedFile[], onRemoved: (ids: string[]) => void) {
+      if (!files.length) return
+      const source = files[0].source
+      for (const file of files) {
+        checkAccount(file)
+        if (fileKind(file) !== 'image' || file.source?.chatId !== source?.chatId) {
+          throw new TelegramError('Select images from one Telegram chat.')
+        }
+      }
+      const peer = await inputPeer(source)
+      for (let start = 0; start < files.length; start += 100) {
+        const chunk = files.slice(start, start + 100)
+        const ids = chunk.map(file => file.messageId)
+        const messages = await client.getMessages(peer, ids)
+        const current = new Map(messages.flatMap(message => message ? [[message.id, message] as const] : []))
+        for (const file of chunk) {
+          const message = current.get(file.messageId)
+          if (!message) continue
+          const attachment = savedFile(connection.accountId, message, source)
+          if (!attachment || fileKind(attachment) !== 'image' || String(attachment.media.raw.id) !== String(file.media.raw.id)) {
+            throw new TelegramError('A selected attachment changed in Telegram. Refresh the album and select the images again.')
+          }
+        }
+        if (current.size) {
+          try {
+            await client.deleteMessagesById(peer, ids.filter(id => current.has(id)), { revoke: true })
+          } catch (reason) {
+            if (tl.RpcError.is(reason) && ['MESSAGE_DELETE_FORBIDDEN', 'CHAT_ADMIN_REQUIRED', 'CHAT_WRITE_FORBIDDEN'].includes(reason.text)) {
+              throw new TelegramError('Telegram did not allow this account to delete the selected images.')
+            }
+            throw reason
+          }
+        }
+        const remaining = current.size ? await client.getMessages(peer, ids) : []
+        const remainingIds = new Set(remaining.flatMap(message => message ? [message.id] : []))
+        const removed = chunk.filter(file => !remainingIds.has(file.messageId))
+        if (removed.length) onRemoved(removed.map(file => file.id))
+        if (removed.length !== chunk.length) throw new TelegramError('Telegram kept some images. Check your permissions and try again.')
+      }
+    },
+
+    async countPhotos(source: Exclude<FileSource, null>, signal: AbortSignal): Promise<PhotoCount> {
+      const peer = await inputPeer(source, signal)
+      if (peer === 'self') throw new TelegramError('An album chat is required.')
+      const photos = { _: 'inputMessagesFilterPhotos' } as const
+      const documents = { _: 'inputMessagesFilterDocument' } as const
+      const counters = await client.call({ _: 'messages.getSearchCounters', peer, filters: [photos, documents] }, { abortSignal: signal })
+      const photoCounter = counters.find(counter => counter.filter._ === photos._)
+      const documentCounter = counters.find(counter => counter.filter._ === documents._)
+      if (!photoCounter) throw new TelegramError('Telegram did not return a photo count.')
+      let count = photoCounter.count
+      if (!documentCounter || documentCounter.count || documentCounter.inexact) {
+        for await (const message of client.iterSearchMessages({ chatId: peer, filter: documents })) {
+          signal.throwIfAborted()
+          if (message.media instanceof RawDocument && photoMime(message.media.fileName ?? '', message.media.mimeType)) count++
+        }
+      }
+      return { count, approximate: Boolean(photoCounter.inexact) }
     },
 
     async page(offset?: HistoryOffset, source: FileSource = null, signal?: AbortSignal) {

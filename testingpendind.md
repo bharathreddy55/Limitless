@@ -1,5 +1,21 @@
 # Limitless manual testing
 
+## Current-build release checks
+
+Record the exact Preview commit or Android build before testing. Preserve historical results separately.
+
+- [ ] **Protected web Preview** · In a disposable profile, sign in to account A, create a disposable album, sign out, and sign in to account B. Check album search, archived imports, and the new-album parent picker for isolation. Sign back in to A and confirm that its album still exists.
+- [ ] **Physical Android** · On the APK built from the same commit, verify sign-in, nested album navigation, a disposable upload, a checksum-matched original download, network recovery, and sign-out. Record the Android and WebView versions.
+- [ ] **Browser and Android Back** · Open three levels of archived albums, then use browser Back and Forward on web and the system Back gesture on Android. Verify each return lands on the expected parent. Reload the web tab while another is signed in, and confirm the open album returns.
+- [ ] **Web to Android backup** · Add a cover and move a disposable album to Deleted albums. Save an encrypted backup from the Preview and restore it on Android using the same account. Check the cover and Deleted albums entry, repeat the restore, and confirm each appears once.
+- [ ] **Protected web Preview** · Verify real Telegram sign-in, a thumbnail, a PDF preview, and an original download with the deployed content policy. Test same-profile tab sharing and sign-out in Chrome, Firefox, and Safari. Where shared workers are unavailable, check that each tab signs in independently.
+
+- [ ] In a disposable Telegram album on web and Android, verify **Select images** → **Generate ZIP** includes only the selected originals. Cancel **Delete selection from Telegram** and confirm the originals remain. Confirm deletion of disposable images and check the Telegram chat and photo count. Repeat with **Delete image from Telegram** in the preview menu.
+
+- [ ] On desktop web and Android, open a Telegram image from an album. Confirm the image opens directly and the three-dot button reveals photo actions, including saving the original and editing tags. Close the menu and verify the preview stays open. Use the on-screen arrows and desktop Left and Right keys to move between photos, including across an older-message page. Repeat with a large image that has a Telegram thumbnail.
+
+- [ ] On the protected Preview, compare a parent album’s photo total with its nested Telegram chats. Include an older photo and an image sent as a file. Add a photo and check that the parent, child, and home totals update. Confirm that documents and videos do not increase the photo count.
+
 - [ ] In a Telegram album on Android, choose **Add cover** and select a photo. Check the card and album header, reopen Limitless to confirm the cover persists, then replace it and remove it.
 
 - [ ] On desktop web and a physical Android phone running the updated build, open Telegram albums in light and dark themes. Check card labels and search, then open a deeply nested album and use the breadcrumb to jump to a parent. Verify that file actions are reachable at phone width.

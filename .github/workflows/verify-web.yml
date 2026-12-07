@@ -22,9 +22,13 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm audit --audit-level=high
+      - run: npx --no-install playwright install --with-deps chromium firefox webkit
       - run: npm run verify:web
         env:
           # Synthetic values let the build test check for accidental embedding.
           LIMITLESS_TELEGRAM_API_ID: '1'
           LIMITLESS_TELEGRAM_API_HASH: '4c696d69746c65737320746573742021'
+      - run: node --test tests/tab-session.test.mjs
+        env:
+          LIMITLESS_TEST_SESSION_BROWSERS: firefox,webkit

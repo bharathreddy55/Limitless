@@ -3,7 +3,7 @@ import { telegramMessageLocation, type TelegramIndexData, type TelegramMetadata,
 import { TelegramError } from './connection'
 
 const format = 'limitless-telegram-index'
-const version = 1
+const version = 2
 export const indexBackupSizeLimit = 16 * 1024 * 1024
 const idPattern = /^[a-z0-9_-]{1,128}$/i
 
@@ -29,6 +29,36 @@ function id(value: unknown) {
 function list(value: unknown): unknown[] {
   if (!Array.isArray(value)) return invalid()
   return value
+}
+
+function albumKey(value: unknown) {
+  const key = nonempty(value, indexBackupSizeLimit)
+  if (key.startsWith('chat:')) {
+    const chatId = Number(key.slice(5))
+    if (Number.isSafeInteger(chatId) && chatId !== 0 && key === 'chat:' + chatId) return key
+  }
+  if (key.startsWith('path:')) {
+    let path: unknown
+    try {
+      path = JSON.parse(key.slice(5))
+    } catch {
+      return invalid()
+    }
+    if (Array.isArray(path) && path.length && path.every(part => typeof part === 'string' && part.trim())
+      && key === 'path:' + JSON.stringify(path)) return key
+  }
+  return invalid()
+}
+
+function albumRecords<T>(value: unknown, readFields: (fields: Record<string, unknown>) => T) {
+  const keys = new Set<string>()
+  return list(value).map(item => {
+    const fields = record(item)
+    const key = albumKey(fields.key)
+    if (keys.has(key)) return invalid()
+    keys.add(key)
+    return { key, ...readFields(fields) }
+  })
 }
 
 export function parseTags(value: string) {
@@ -62,7 +92,7 @@ function foldersInParentOrder(folders: Folder[]) {
 function readIndex(value: unknown, accountId: number): TelegramIndexData {
   const input = record(value)
   if (input.format !== format) return invalid()
-  if (input.version !== version) throw new TelegramError('This Limitless backup version is unsupported.')
+  if (input.version !== 1 && input.version !== version) throw new TelegramError('This Limitless backup version is unsupported.')
   if (input.accountId !== accountId) throw new TelegramError('This backup belongs to a different Telegram account.')
   const folders = foldersInParentOrder(list(input.folders).map((item) => {
     const folder = record(item)
@@ -116,7 +146,14 @@ function readIndex(value: unknown, accountId: number): TelegramIndexData {
   })
 
   const albumIds = input.albumIds === undefined ? [] : [...new Set(list(input.albumIds).map(folderId))]
-  return { folders: [...folders.values()], albumIds, subgroups, metadata }
+  const covers = input.version === 1 ? [] : albumRecords(input.covers, fields => {
+    const image = nonempty(fields.image, indexBackupSizeLimit)
+    if (!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(image)) return invalid()
+    return { image }
+  })
+  const deletedAlbums = input.version === 1 ? [] : albumRecords(input.deletedAlbums,
+    fields => ({ label: nonempty(fields.label, indexBackupSizeLimit) }))
+  return { folders: [...folders.values()], albumIds, subgroups, metadata, covers, deletedAlbums }
 }
 
 export function createIndexBackup(accountId: number, data: TelegramIndexData) {

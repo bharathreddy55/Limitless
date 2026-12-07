@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent } from 'react'
 import { Album, ArrowLeft, ChevronDown, Files, HardDrive, Heart, Image, Images, Infinity, Plus, Search, Send, Settings as SettingsIcon, Upload, X } from 'lucide-react'
-import { FileDetails, FolderForm, Settings } from './components'
+import { DeleteImagesDialog, FileDetails, FolderForm, ImageSelectionActions, Settings } from './components'
 import { AlbumGrid, FileList, MediaGallery } from './Gallery'
 import { WorkspaceBoundary } from './telegram/WorkspaceBoundary'
-import { formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
-import { addFiles, addFolder, loadLibrary, loadLocalFiles, putFile, putTheme, removeFile } from './storage'
+import { LocalImageZip } from './LocalImageZip'
+import { fileKind, formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
+import { addFiles, addFolder, loadLibrary, loadLocalFiles, putFile, putTheme, removeFile, removeFiles } from './storage'
 
 const SavedMessages = lazy(() => import('./telegram/TabWorkspace'))
 
@@ -33,6 +34,8 @@ export function App() {
   const [loadError, setLoadError] = useState(false)
   const [destination, setDestination] = useState<Destination>('gallery')
   const [albumId, setAlbumId] = useState<string | null>(null)
+  const [imageSelection, setImageSelection] = useState<Set<string>>()
+  const [imagesToDelete, setImagesToDelete] = useState<LibraryFile[]>()
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<Sort>('latest')
   const [dialog, setDialog] = useState<Dialog | null>(null)
@@ -96,6 +99,7 @@ export function App() {
   function navigate(next: Destination, folder: string | null = null) {
     setDestination(next)
     setAlbumId(folder)
+    setImageSelection(undefined)
     setSearch('')
     setError('')
     setFeedback('')
@@ -156,6 +160,18 @@ export function App() {
     }, 'Could not remove this file. Try again.')
   }
 
+  function deleteLocalImages() {
+    if (!imagesToDelete?.length) return
+    const ids = new Set(imagesToDelete.map(file => file.id))
+    void save(async () => {
+      await removeFiles([...ids])
+      setLibrary(current => current && { ...current, files: current.files.filter(file => !ids.has(file.id)) })
+      setImagesToDelete(undefined)
+      setImageSelection(undefined)
+      setFeedback(`Deleted ${countLabel(ids.size, 'image')}.`)
+    }, 'Could not delete the selected images. Try again.')
+  }
+
   function changeTheme(next: Theme) {
     void save(async () => {
       await putTheme(next)
@@ -212,12 +228,23 @@ export function App() {
     return b.addedAt - a.addedAt || fileNameOrder.compare(a.name, b.name)
   })
   const showMedia = timelineView || Boolean(term)
-  const media = showMedia ? visibleFiles.filter(isMedia) : []
-  const documents = showMedia ? visibleFiles.filter((file) => !isMedia(file)) : visibleFiles
-  const mediaIndex = activeFile ? media.findIndex((file) => file.id === activeFile.id) : -1
-  const previous = mediaIndex > 0 ? media[mediaIndex - 1] : undefined
-  const next = mediaIndex >= 0 ? media[mediaIndex + 1] : undefined
-  const openFile = (file: LibraryFile) => showDialog({ kind: 'file', id: file.id })
+  const activeImageSelection = album && !term ? imageSelection : undefined
+  const photos = visibleFiles.filter(file => fileKind(file) === 'image')
+  const selectedImages = activeImageSelection ? photos.filter(file => activeImageSelection.has(file.id)) : []
+  const media = activeImageSelection ? photos : showMedia ? visibleFiles.filter(isMedia) : []
+  const documents = activeImageSelection ? [] : showMedia ? visibleFiles.filter((file) => !isMedia(file)) : visibleFiles
+  const previewItems = activeFile && fileKind(activeFile) === 'image'
+    ? photos : media
+  const previewIndex = activeFile ? previewItems.findIndex(file => file.id === activeFile.id) : -1
+  const previous = previewIndex > 0 ? previewItems[previewIndex - 1] : undefined
+  const next = previewIndex >= 0 ? previewItems[previewIndex + 1] : undefined
+  const openFile = (file: LibraryFile) => {
+    if (!activeImageSelection) { showDialog({ kind: 'file', id: file.id }); return }
+    const next = new Set(activeImageSelection)
+    if (next.has(file.id)) next.delete(file.id)
+    else next.add(file.id)
+    setImageSelection(next)
+  }
   const favorite = (file: LibraryFile) => updateFile({ ...file, favorite: !file.favorite })
   const totalBytes = files.reduce((sum, file) => sum + file.content.size, 0)
 
@@ -227,13 +254,7 @@ export function App() {
       {showTelegram && error && <p className="error banner" role="alert">{error}</p>}
       <WorkspaceBoundary onBack={openLocal}>
       <Suspense fallback={<p className="loading" role="status">Opening Limitless…</p>}>
-        <SavedMessages folders={folders} theme={theme} onTheme={changeTheme} themePending={busy || !library}
-          onBack={openLocal} onFoldersChanged={(added) => {
-          setLibrary((current) => current && {
-            ...current,
-            folders: [...new Map([...current.folders, ...added].map((folder) => [folder.id, folder])).values()],
-          })
-        }} />
+        <SavedMessages theme={theme} onTheme={changeTheme} themePending={busy || !library} onBack={openLocal} />
       </Suspense>
       </WorkspaceBoundary>
     </div>
@@ -309,6 +330,8 @@ export function App() {
           </div>
           {albumIndex && <button className="button" onClick={() => showDialog({ kind: 'folder' })}><Plus size={18} /> New album</button>}
           {album && !term && <button className="button" onClick={() => showDialog({ kind: 'folder' })}><Plus size={18} /> New child album</button>}
+          {album && !term && !activeImageSelection && photos.length > 0 && <button className="button" type="button" disabled={busy}
+            onClick={() => { setError(''); setImageSelection(new Set()) }}>Select images</button>}
           {!timelineView && <div className="sort-control">
             <select aria-label="Sort files" value={sort} onChange={(event) => setSort(event.target.value as Sort)}>
               {sortOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
@@ -317,8 +340,11 @@ export function App() {
           </div>}
         </div>
 
-        {!dialog && error && <p role="alert" className="error banner">{error}</p>}
+        {!dialog && !imagesToDelete && error && <p role="alert" className="error banner">{error}</p>}
         <p role="status" className={feedback ? 'feedback' : 'sr-only'}>{feedback}</p>
+        {activeImageSelection && <ImageSelectionActions count={selectedImages.length} busy={busy}
+          onDelete={() => { setError(''); setImagesToDelete(selectedImages) }} onDone={() => setImageSelection(undefined)}
+          zip={<LocalImageZip files={selectedImages} disabled={busy} />} />}
 
         {childAlbums.length > 0 && !term && destination === 'albums' && <AlbumGrid folders={childAlbums} files={files} onOpen={(folder) => navigate('albums', folder.id)} />}
         {albumIndex && childAlbums.length === 0 && <div className="empty">
@@ -327,7 +353,8 @@ export function App() {
           <p>Create an album to collect related files in one place.</p>
         </div>}
         {!albumIndex && (visibleFiles.length ? <>
-          {media.length > 0 && <MediaGallery files={media} flat={Boolean(term) || destination === 'favorites'} busy={busy} onOpen={openFile} onFavorite={favorite} />}
+          {media.length > 0 && <MediaGallery files={media} flat={Boolean(term) || destination === 'favorites'} busy={busy}
+            selection={activeImageSelection} albumLayouts={Boolean(album && !term)} onOpen={openFile} onFavorite={favorite} />}
           {documents.length > 0 && <section className="documents">
             {media.length > 0 && <h2>Other files</h2>}
             <FileList files={documents} folders={folders} busy={busy} onOpen={openFile} onFavorite={favorite} />
@@ -349,6 +376,8 @@ export function App() {
       {activeFile && <FileDetails key={activeFile.id} file={activeFile} folders={folders} busy={busy} error={error} onClose={closeDialog}
         onMove={(folderId) => updateFile({ ...activeFile, folderId })} onRemove={() => deleteFile(activeFile)}
         onFavorite={() => favorite(activeFile)} onPrevious={previous && (() => openFile(previous))} onNext={next && (() => openFile(next))} />}
+      {imagesToDelete && <DeleteImagesDialog names={imagesToDelete.map(file => file.name)} busy={busy} error={error} onConfirm={deleteLocalImages}
+        onClose={() => { if (!pendingWrite.current) { setImagesToDelete(undefined); setError('') } }} />}
     </div>
     </>}
     </div>

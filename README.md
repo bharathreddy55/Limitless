@@ -2,11 +2,23 @@
 
 Limitless manages files in Telegram Saved Messages and linked private subgroups. The web, Android, and iOS apps share the file manager. The mobile apps add native file picking, saving, sharing, and saved sign-in.
 
+## Open or install Limitless
+
+| Platform | Access |
+| --- | --- |
+| Web | [Open the Limitless web app](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) · Protected Preview for invited testers |
+| Android | [Build and install the private beta APK](#build-and-install-the-private-android-beta) |
+| iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
+
+The Android beta is available as a privately built APK. The iOS project can be installed from Xcode on a device signed by your Apple team.
+
+## Get started
+
 The local file manager includes a date-grouped photo and video gallery, albums, a file list, favorites, search, multi-file import, previews, and downloads. Files and appearance preferences are saved in IndexedDB for the browser profile and address you use.
 
 On Chrome, sign in once and open the same Limitless address in another tab or window in that profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open. Signing out in one tab signs out the others. Incognito windows and different Preview addresses have separate sign-ins.
 
-The album home shows archived Telegram groups and channels in the same grid as Limitless albums. Open a card to browse child albums, photos and files. A title such as `Kotitheerdham Temple:NOVEMBER::2026::tgstorage` opens as 2026 → November → Kotitheerdham Temple. The suffix identifies the app and is hidden in the album browser. Earlier titles such as `Trips / Japan · Tokyo` still open under Trips → Japan. Other archived groups keep their Telegram names. Already-linked chats remain in their existing Limitless albums. Open an archived chat to browse and download files, or choose **Refresh** to check for archive changes.
+See how to [browse Telegram albums](#browse-telegram-albums), including nested navigation, origin filters, and custom covers.
 
 Run the app from this directory with Node.js 24 and npm.
 
@@ -57,17 +69,43 @@ Generate the private mobile setup file with `npm run android:setup-file`. Copy t
 
 Use the Files picker for uploads and backup imports. Download a Telegram attachment or batch in Limitless, then choose **Save to Files** or **Share**. The iPhone acceptance steps cover both save and share, sign-in recovery, and upgrade behavior. [iPhone checklist](testingpendind.md#sprint-10--iphone-installation-and-first-transfer)
 
+### Browse Telegram albums
+
+Limitless opens **Telegram albums** after sign-in. The grid combines albums created in Limitless with groups and channels from Telegram’s **Archived Chats**. Use **All**, **Created here**, or **From Telegram** to filter the grid. An album that combines both origins appears once in **All** and is available under either origin filter.
+
+Use **Find albums** to search by name or album path at any depth. Matching results show their parent path. For example, `Kotitheerdham Temple:NOVEMBER::2026::tgstorage` appears under **2026 → November → Kotitheerdham Temple**. Earlier titles such as `Trips / Japan · Tokyo` still appear under **Trips → Japan**. Already-linked chats remain in their existing Limitless albums. Choose **Refresh** to check for changes in the archive.
+
+Open a card to browse its child albums, subgroups, or files. Use **Back** to return one level or select an ancestor in the breadcrumb to jump to it. Choose **New album** on the home screen or **New child album** inside an album, including imported albums.
+
+In Telegram albums, **Album tools** groups search, filters, file selection, and photo layout for the open album. **Manage album** holds cover, child album, and deletion controls. Use **Search linked chats** in the sidebar to search across the library.
+
+In albums with images, open **Layout** to choose **Timeline**, **Large photo**, **9 per page**, **16 per page**, **25 per page**, **36 per page**, or **Names only**. Use the page arrows under the photo grid to browse, or click a photo or filename to open the preview.
+
+Use **Move to Deleted albums** inside a Telegram album to remove it and its descendants from the Telegram album browser on this device. Restore them from **Deleted albums** on the Albums home. Telegram keeps the original files and chats.
+
+Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selection from Telegram** asks for confirmation. For one photo, open the preview and choose **Delete image from Telegram** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.
+
+Open an album and choose **Add cover** to pick an image. Limitless crops it to a landscape thumbnail and displays it on the album card and in the album header. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
+
+The shortcut rail stays visible while albums and photos scroll. Use it to open **Albums**, **Saved Messages**, **Search linked chats**, or **Local library**. The toggle to the right of the **Limitless** name closes the labeled sidebar. Use the toggle at the top of the rail to reopen it. On phones, the shortcuts run across the top and the labeled sidebar starts closed. The **Dark mode** switch lives in the sidebar and on the sign-in screen. Limitless remembers your theme choice in the current browser or app.
+
 ### Use Saved Messages in Limitless
 
 For a local checkout, configure the Telegram application once in an untracked `.env.local` file in the project root. Set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` using [Telegram API development tools](https://my.telegram.org/apps), then start or restart the local server. The server provides the configuration to its local browser for the direct Telegram connection.
 
-Open the main app, choose your country code, and enter your Telegram phone number. Submit the code Telegram sends. If your account has two-step verification, enter your Telegram password when prompted. Limitless opens **Telegram albums** after sign-in. Choose a linked album and its subgroup to open that chat, or choose **Saved Messages** to open your personal Telegram chat. Select **Local library** to browse your device imports and albums.
+Open the main app, choose your country code, and enter your Telegram phone number. Submit the code Telegram sends. If your account has two-step verification, enter your Telegram password when prompted. Choose **Saved Messages** on the album home or in the sidebar to open your personal Telegram chat.
 
 Telegram stores the connected files. The local library’s albums are available on this device, and Telegram file assignments, favorites, tags, and subgroup links are scoped to the signed-in Telegram account. If you end the Limitless session from Telegram, **Refresh** or **Reconnect** returns the app to sign-in once Telegram reports that the session ended.
 
+Telegram albums and local albums have separate storage. On the first open after upgrading, Limitless moves previously linked folders into their Telegram account and preserves the folders used by local files. The updated browser database uses version 2. To roll back to a build using database version 1, use a separate browser profile and restore a backup created by that earlier build.
+
+Album navigation uses your tab’s history. Use browser Back and Forward or Android’s system Back to revisit albums. Reloading returns to the album once the same Telegram account is connected. The browser address keeps album titles private.
+
+New organization backups include album covers and the Deleted albums list in both JSON exports and encrypted Telegram backups. Limitless can still open version 1 backups. An older build that supports only version 1 requires an earlier export.
+
 Use **Choose files** to stage one or more files for the current Telegram chat. During review, edit each filename, use **Add more files** to extend the batch, or select **Remove** beside a file to leave it out. Select **Send** to upload the files one at a time. Limitless sends each file with the name you entered and keeps its original contents. If an upload stops, retry the current file while the workspace is open. Files already confirmed stay in Telegram. Use **Load older messages** to browse additional pages.
 
-Album and favorite changes are saved in this browser for the connected account. The file stays in its original Telegram chat. To download a file, open it, choose **Download**, then **Save file**. Browser downloads are capped at 100 MiB and previews at 16 MiB. Use **Sign out** to end the Telegram session. Closing the tab clears local access.
+Album and favorite changes are saved in this browser for the connected account. The file stays in its original Telegram chat. To download a file, open it, choose **Download**, then **Save file**. Browser downloads are capped at 100 MiB and previews at 16 MiB. Use **Sign out** in the sidebar to end the Telegram session across open Limitless tabs at the same address in that browser profile.
 
 If a download is interrupted after receiving complete chunks, keep the file details open and choose **Resume download**. Use **Pause download** to stop and keep the received bytes, or **Cancel download** to discard them. Closing the details discards partial data. Before resuming, Limitless confirms that Telegram still has the same attachment.
 
@@ -77,7 +115,7 @@ For uploads over 10 MiB and up to 100 MiB, **Pause upload** preserves the parts 
 
 ### Use private Telegram chats for subgroups
 
-Choose **New album** in **Telegram albums**, or **New child album** inside an album. The new album appears immediately, even while empty, and is included in your organization backup. Open **Telegram subgroups** and enter a subgroup name. **Add subgroup** saves the setup in this browser, creates a private group under your Telegram account, and moves it to **Archived Chats**. Its Telegram title starts with the subgroup, followed by its parents from nearest to outermost and the `::tgstorage` suffix. Album photo chats use the album itself as the leaf. Repeat for as many subgroups as you need, subject to Telegram’s group and rate limits.
+New Limitless albums appear immediately, even while empty, and are included in your organization backup. To set up a subgroup, open **Telegram subgroups** and enter a name. **Add subgroup** saves the setup in this browser, creates a private group under your Telegram account, and moves it to **Archived Chats**. Its Telegram title starts with the subgroup, followed by its parents from nearest to outermost and the `::tgstorage` suffix. Album photo chats use the album itself as the leaf. Repeat for as many subgroups as you need, subject to Telegram’s group and rate limits.
 
 Open an album and then a subgroup from **Telegram albums**. Once inside a chat, the **Telegram chat** menu lets you switch chats directly. In Telegram, open **Archived Chats** and find the group by title to manage its files. If you change the group’s files in Telegram, refresh the subgroup in Limitless. You can also use **Open in Telegram** in a subgroup file’s details. The album-to-chat links are stored in the current browser profile for your Telegram account.
 
