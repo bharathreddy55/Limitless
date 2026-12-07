@@ -136,7 +136,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
       assert.equal(await albumImages.getByRole('button', { name: /^Open / }).count(), 1)
       await desktop.getByRole('button', { name: 'Next photo page', exact: true }).click()
       await albumImages.getByRole('button', { name: 'Open Lakeside boats.jpg', exact: true }).waitFor()
-      for (const option of ['9 per page', '16 per page', 'Names only']) {
+      for (const option of ['9 per page', '16 per page', '25 per page', '36 per page', 'Names only']) {
         const layout = photoLayout.getByRole('button', { name: option, exact: true })
         await layout.click()
         assert.equal(await layout.getAttribute('aria-pressed'), 'true')

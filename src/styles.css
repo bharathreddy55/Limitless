@@ -169,6 +169,14 @@ h1, h2, p { margin: 0; }
 .album-photo-layouts button[aria-pressed="true"] { border-color: var(--line); color: var(--text); background: var(--surface); }
 .media-grid.album-photo-nine { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .media-grid.album-photo-sixteen { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.media-grid.album-photo-twenty-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.media-grid.album-photo-thirty-six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 480px) {
+  .album-photo-twenty-five .tile-favorite, .album-photo-thirty-six .tile-favorite {
+    width: 1.4rem; height: 1.4rem; top: .15rem; right: .15rem;
+  }
+  .album-photo-twenty-five .tile-favorite svg, .album-photo-thirty-six .tile-favorite svg { width: .85rem; height: .85rem; }
+}
 .media-grid.album-photo-single, .media-grid.album-photo-names { grid-template-columns: minmax(0, 1fr); }
 .album-photo-single .media-open { aspect-ratio: auto; height: clamp(12rem, 58dvh, 38rem); }
 .album-photo-single .media-open img { object-fit: contain; scale: none; }

@@ -983,31 +983,56 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
   const previousPhoto = photoIndex > 0 ? photos[photoIndex - 1] : undefined
   const nextPhoto = photoIndex >= 0 ? photos[photoIndex + 1] : undefined
 
+  async function appendOlderPhotos(through: number, signal?: AbortSignal) {
+    let matches = visibleImages
+    if (!client) return matches
+    let cursor = offset
+    let loaded = files
+    const visited = new Set<string>()
+    while (cursor && matches.length < through) {
+      const key = `${cursor.id}:${cursor.date}`
+      if (visited.has(key)) { setOffset(undefined); break }
+      visited.add(key)
+      const page = await client.page(cursor, archiveChat ?? sourcePeer, signal)
+      signal?.throwIfAborted()
+      loaded = mergeFiles(loaded, page.files)
+      matches = loaded.map(withMetadata).filter(file => fileKind(file) === 'image' && matchesFilters(file))
+      setFiles(loaded)
+      cursor = page.next
+      setOffset(cursor)
+    }
+    return matches
+  }
+
+  async function fillPhotoPage(through: number) {
+    let found = visibleImages.length
+    if (!offset || pending.current) return found
+    const request = new AbortController()
+    photoPageRequest.current = request
+    await run('Loading older photos…', 'Could not load older photos. Try again.', async () => {
+      try {
+        found = (await appendOlderPhotos(through, request.signal)).length
+      } catch (reason) {
+        if (!request.signal.aborted) throw reason
+      } finally {
+        if (photoPageRequest.current === request) photoPageRequest.current = null
+      }
+    })
+    return found
+  }
+
   function openOlderPhoto() {
     if (!client || !offset || pending.current) return
     const request = new AbortController()
     photoPageRequest.current = request
     setPhotoNavigationMessage('Loading older photos…')
     void run('Loading older photos…', 'Could not load older photos. Try Next photo again.', async () => {
-      let cursor: HistoryOffset | undefined = offset
-      const seenCursors = new Set<string>()
-      const seenFiles = new Set(files.map(file => file.id))
       try {
-        while (cursor) {
-          const cursorKey = `${cursor.id}:${cursor.date}`
-          if (seenCursors.has(cursorKey)) { setOffset(undefined); break }
-          seenCursors.add(cursorKey)
-          const page = await client.page(cursor, archiveChat ?? sourcePeer, request.signal)
-          if (request.signal.aborted) return
-          setFiles(current => mergeFiles(current, page.files))
-          cursor = page.next
-          setOffset(cursor)
-          const next = mergeFiles([], page.files).find(file =>
-            !seenFiles.has(file.id) && fileKind(file) === 'image' && matchesFilters(withMetadata(file)))
-          if (next) { openFile(next); return }
-          for (const file of page.files) seenFiles.add(file.id)
-        }
-        setPhotoNavigationMessage('No older photos in this view.')
+        const older = await appendOlderPhotos(photoIndex + 2, request.signal)
+        const current = older.findIndex(file => file.id === selection)
+        const next = current >= 0 ? older[current + 1] : undefined
+        if (next) openFile(next)
+        else setPhotoNavigationMessage('No older photos in this view.')
       } catch (reason) {
         if (request.signal.aborted) return
         setPhotoNavigationMessage('Could not load older photos. Try Next photo again.')
@@ -1398,6 +1423,7 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
       onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
     {media.length > 0 && client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} albumLayouts={Boolean(album || archiveChat || sourcePeer)} onOpen={openFile} onFavorite={favorite}
+      loadOlderPhotos={offset ? fillPhotoPage : undefined}
       renderThumbnail={(file) => <SavedThumbnail session={client} file={file} />} />}
     {documents.length > 0 && <section className="documents saved-documents">
       {media.length > 0 && <h2>Other files</h2>}

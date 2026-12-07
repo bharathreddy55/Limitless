@@ -23,10 +23,12 @@ const photoLayouts = [
   { id: 'single', label: 'Large photo', pageSize: 1 },
   { id: 'nine', label: '9 per page', pageSize: 9 },
   { id: 'sixteen', label: '16 per page', pageSize: 16 },
+  { id: 'twenty-five', label: '25 per page', pageSize: 25 },
+  { id: 'thirty-six', label: '36 per page', pageSize: 36 },
   { id: 'names', label: 'Names only', pageSize: 0 },
 ] as const
 
-export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, busy, flat = false, selection, albumLayouts = false }: {
+export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, busy, flat = false, selection, albumLayouts = false, loadOlderPhotos }: {
   files: T[]
   onOpen: (file: T) => void
   onFavorite: (file: T) => void
@@ -35,6 +37,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   flat?: boolean
   selection?: ReadonlySet<string>
   albumLayouts?: boolean
+  loadOlderPhotos?: (through: number) => Promise<number>
 }) {
   const [layout, setLayout] = useState<(typeof photoLayouts)[number]>(photoLayouts[0])
   const [page, setPage] = useState(0)
@@ -56,6 +59,13 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   const yesterday = new Date(today)
   yesterday.setDate(yesterday.getDate() - 1)
 
+  async function showNextPage() {
+    const nextPage = currentPage + 1
+    const end = (nextPage + 1) * layout.pageSize
+    const available = loadOlderPhotos && photos.length < end ? await loadOlderPhotos(end) : photos.length
+    if (available > nextPage * layout.pageSize) setPage(nextPage)
+  }
+
   function renderTile(file: T, namesOnly = false) {
     const video = fileKind(file) === 'video'
     return <article className={`media-tile${video ? ' video-tile' : ''}`} key={file.id}>
@@ -76,21 +86,22 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
 
   return <div className="timeline">
     {photos.length > 0 && <div className="album-photo-layouts" role="group" aria-label="Image layout">
-      {photoLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} onClick={() => {
+      {photoLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} disabled={busy} onClick={() => {
         setLayout(option)
         setPage(0)
+        if (option.pageSize >= 25 && photos.length < option.pageSize) void loadOlderPhotos?.(option.pageSize)
       }}>{option.label}</button>)}
     </div>}
     {alternateLayout && <section aria-label="Album images">
       <div className={`media-grid album-photo-grid album-photo-${layout.id}`}>
         {shownPhotos.map(file => renderTile(file, layout.id === 'names'))}
       </div>
-      {lastPage > 0 && <nav className="album-photo-pages" aria-label="Photo pages">
-        <button className="icon-button" type="button" aria-label="Previous photo page" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+      {layout.pageSize > 0 && (lastPage > 0 || loadOlderPhotos) && <nav className="album-photo-pages" aria-label="Photo pages">
+        <button className="icon-button" type="button" aria-label="Previous photo page" disabled={busy || currentPage === 0} onClick={() => setPage(currentPage - 1)}>
           <ChevronLeft size={20} aria-hidden="true" />
         </button>
-        <span aria-live="polite">Photos {start + 1}{shownPhotos.length > 1 ? `–${start + shownPhotos.length}` : ''} of {photos.length}</span>
-        <button className="icon-button" type="button" aria-label="Next photo page" disabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)}>
+        <span aria-live="polite">Photos {start + 1}{shownPhotos.length > 1 ? `–${start + shownPhotos.length}` : ''} of {photos.length}{loadOlderPhotos ? ' loaded' : ''}</span>
+        <button className="icon-button" type="button" aria-label="Next photo page" disabled={busy || (currentPage >= lastPage && !loadOlderPhotos)} onClick={() => void showNextPage()}>
           <ChevronRight size={20} aria-hidden="true" />
         </button>
       </nav>}
