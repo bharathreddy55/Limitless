@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
-import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, ImagePlus, Images, Infinity, LockKeyhole, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, SlidersHorizontal, X } from 'lucide-react'
 import { DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, exportDeviceFile, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
@@ -1265,34 +1265,11 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
           {!showAlbums && currentPhotoCount && <p>{formatAlbumPhotos(currentPhotoCount)}</p>}
         </div>
       </div>
-      <div className="saved-actions">
-        {canGoBack && !batch && visibleImages.length > 0 && <button className="button" type="button"
-          disabled={navigationDisabled}
-          onClick={() => { setSelectingImages(true); setBatch(new Set()) }}>Select images</button>}
-        {coverKey && <button className="button quiet" type="button" disabled={navigationDisabled}
-          onClick={() => { setError(''); setConfirmDelete(true) }}>Delete album</button>}
-        {coverKey && <>
-          <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => coverPicker.current?.click()}>
-            <ImagePlus size={18} aria-hidden="true" /> {cover ? 'Change cover' : 'Add cover'}
-          </button>
-          <input ref={coverPicker} type="file" accept="image/*" aria-label="Album cover image" hidden onChange={event => {
-            const file = event.currentTarget.files?.[0]
-            event.currentTarget.value = ''
-            if (file) changeCover(coverKey, file)
-          }} />
-          {cover && <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => changeCover(coverKey)}>Remove cover</button>}
-        </>}
-        {showAlbums && !insideArchive && album && <>
-          <button className="button primary saved-add-photos" type="button" disabled={Boolean(busy) || Boolean(queue)}
-            onClick={() => photoPicker.current?.click()}><ImagePlus size={18} aria-hidden="true" /> Add photos</button>
-          <input ref={photoPicker} type="file" accept="image/*" aria-label="Photos to add" multiple hidden onChange={(event) => {
-            stageFiles(event.currentTarget.files, album.id)
-            event.currentTarget.value = ''
-          }} />
-        </>}
-        {(showAlbums || archiveChat) && <button className={newAlbumParent ? 'button' : 'button primary saved-new-album'}
-          disabled={Boolean(busy) || Boolean(queue)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
-          <Plus size={18} aria-hidden="true" /> {newAlbumParent ? 'New child album' : 'New album'}
+      <div className="saved-actions saved-workspace-actions" role="group" aria-label="Workspace actions">
+        {!canGoBack && <button className="button primary saved-new-album" type="button" disabled={navigationDisabled}
+          onClick={() => { setError(''); setCreatingAlbum(true) }}><Plus size={18} aria-hidden="true" /> New album</button>}
+        {!sidebarOpen && <button className="button" type="button" disabled={navigationDisabled} onClick={() => setLinkedSearch(true)}>
+          <Search size={17} aria-hidden="true" /> Search linked chats
         </button>}
         <button className="button" onClick={() => load()} disabled={Boolean(busy)}><RefreshCw size={17} aria-hidden="true" /> Refresh</button>
         <details className="account-actions"><summary className="button">Account</summary>
@@ -1302,6 +1279,34 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
     {error && !selected && !creatingAlbum && !confirmDelete && !imagesToDelete && <p className="error banner saved-feedback" role="alert">{error}</p>}
+    {coverKey && <section className="album-management-panel" aria-label="Manage album">
+      <h2>Manage album</h2>
+      <div className="saved-actions">
+        <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => coverPicker.current?.click()}>
+          <ImagePlus size={18} aria-hidden="true" /> {cover ? 'Change cover' : 'Add cover'}
+        </button>
+        <input ref={coverPicker} type="file" accept="image/*" aria-label="Album cover image" hidden onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (file) changeCover(coverKey, file)
+        }} />
+        {cover && <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => changeCover(coverKey)}>Remove cover</button>}
+        {showAlbums && !insideArchive && album && <>
+          <button className="button primary saved-add-photos" type="button" disabled={Boolean(busy) || Boolean(queue)}
+            onClick={() => photoPicker.current?.click()}><ImagePlus size={18} aria-hidden="true" /> Add photos</button>
+          <input ref={photoPicker} type="file" accept="image/*" aria-label="Photos to add" multiple hidden onChange={(event) => {
+            stageFiles(event.currentTarget.files, album.id)
+            event.currentTarget.value = ''
+          }} />
+        </>}
+        {newAlbumParent && (showAlbums || archiveChat) && <button className="button"
+          disabled={Boolean(busy) || Boolean(queue)} onClick={() => { setError(''); setCreatingAlbum(true) }}>
+          <Plus size={18} aria-hidden="true" /> New child album
+        </button>}
+        <button className="button quiet" type="button" disabled={navigationDisabled}
+          onClick={() => { setError(''); setConfirmDelete(true) }}>Delete album</button>
+      </div>
+    </section>}
     {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} photoCounts={photoCounts} showingPhotos={albumPhotos || Boolean(queue)}
       archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
       onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
@@ -1385,46 +1390,43 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
       </details>}
     </section>}
 
-    {!browsingAlbums && <div className="saved-tools saved-filters">
-      <div className="search saved-search">
-        <Search size={19} aria-hidden="true" />
-        <input type="search" placeholder="Search loaded files" aria-label={`Search ${sourceName}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-        {search && <button className="icon-button" aria-label="Clear loaded-file search" onClick={() => setSearch('')}><X size={17} aria-hidden="true" /></button>}
-      </div>
-      {!showAlbums && <button className="button" disabled={Boolean(busy)} onClick={() => setLinkedSearch(true)}>Search linked chats</button>}
-      <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
-        <option value="all">All files</option><option value="favorites">Favorites</option>
-        {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
-      </select></label>
-      {tags.length > 0 && <label>Tag <select aria-label="Filter by tag" value={tagFilter} onChange={(event) => setTagFilter(event.currentTarget.value)}>
-        <option value="">All tags</option>
-        {tags.map((tag) => <option key={tag}>{tag}</option>)}
-      </select></label>}
-      {!batch && <button className="button" disabled={Boolean(busy) || !visible.length}
-        onClick={() => { setSelectingImages(false); setBatch(new Set()) }}>Select files</button>}
-    </div>}
-    {!insideArchive && <div className="saved-management">
-      <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}
-        groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
-      <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
-        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
-        onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
-        onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
-    </div>}
     {!browsingAlbums && <>
     {albumPhotos && <h2 className="saved-photo-heading">Photos</h2>}
-    {imageBatch && client && <ImageSelectionActions count={selectedImages.length} busy={Boolean(busy)}
-      onDelete={() => askToDeleteImages(selectedImages)} onDone={() => setBatch(undefined)}
-      zip={<BatchDownload files={selectedImages} session={client} disabled={Boolean(busy)} zipOnly />} />}
-    {batch && !imageBatch && client && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
-      download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
-      onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
-      onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
-      onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
-      onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
-    {media.length > 0 && client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} albumLayouts={Boolean(album || archiveChat || sourcePeer)} onOpen={openFile} onFavorite={favorite}
-      loadOlderPhotos={offset ? fillPhotoPage : undefined}
-      renderThumbnail={(file) => <SavedThumbnail session={client} file={file} />} />}
+    {client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} albumLayouts={Boolean(album || archiveChat || sourcePeer)}
+      onOpen={openFile} onFavorite={favorite} loadOlderPhotos={offset ? fillPhotoPage : undefined}
+      renderThumbnail={file => <SavedThumbnail session={client} file={file} />}
+      renderToolbar={layoutControl => <section className="album-tools-panel" aria-label={coverKey ? 'Album tools' : 'Saved Messages tools'}>
+        <h2><SlidersHorizontal size={17} aria-hidden="true" /> {coverKey ? 'Album tools' : 'Saved Messages tools'}</h2>
+        <div className="saved-tools saved-filters">
+          <div className="search saved-search">
+            <Search size={19} aria-hidden="true" />
+            <input type="search" placeholder={coverKey ? "Search this album" : "Search Saved Messages"} aria-label={`Search ${sourceName}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
+            {search && <button className="icon-button" aria-label="Clear loaded-file search" onClick={() => setSearch('')}><X size={17} aria-hidden="true" /></button>}
+          </div>
+          <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
+            <option value="all">All files</option><option value="favorites">Favorites</option>
+            {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
+          </select></label>
+          {tags.length > 0 && <label>Tag <select aria-label="Filter by tag" value={tagFilter} onChange={(event) => setTagFilter(event.currentTarget.value)}>
+            <option value="">All tags</option>
+            {tags.map((tag) => <option key={tag}>{tag}</option>)}
+          </select></label>}
+          {!batch && <button className="button" disabled={Boolean(busy) || !visible.length}
+            onClick={() => { setSelectingImages(false); setBatch(new Set()) }}>Select files</button>}
+          {!batch && visibleImages.length > 0 && <button className="button" type="button"
+            disabled={navigationDisabled} onClick={() => { setSelectingImages(true); setBatch(new Set()) }}>Select images</button>}
+          {layoutControl}
+        </div>
+        {imageBatch && <ImageSelectionActions count={selectedImages.length} busy={Boolean(busy)}
+          onDelete={() => askToDeleteImages(selectedImages)} onDone={() => setBatch(undefined)}
+          zip={<BatchDownload files={selectedImages} session={client} disabled={Boolean(busy)} zipOnly />} />}
+        {batch && !imageBatch && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
+          download={<BatchDownload files={files.filter((file) => batch.has(file.id))} session={client} disabled={Boolean(busy)} />}
+          onAll={() => setBatch(new Set([...batch, ...visible.map((file) => file.id)]))} onDone={() => setBatch(undefined)}
+          onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
+          onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
+          onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
+      </section>} />}
     {documents.length > 0 && <section className="documents saved-documents">
       {media.length > 0 && <h2>Other files</h2>}
       <FileList files={documents} folders={folders} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite} />
@@ -1438,6 +1440,14 @@ export default function SavedMessages({ folders: storedFolders, theme, onTheme, 
     </div>}
     {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     </>}
+    {!insideArchive && <div className="saved-management" role="group" aria-label="Workspace settings">
+      <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}
+        groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
+      <IndexBackup draft={backup} busy={Boolean(busy)} onExport={exportBackup} onChoose={chooseBackup}
+        onRestore={restoreBackup} onCancel={() => setBackup(undefined)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} hasRetry={Boolean(encryptedUpload)}
+        onSaveEncrypted={saveEncrypted} onLoadEncrypted={loadEncrypted} onRetryEncrypted={retryEncrypted}
+        onDiscardEncrypted={() => setEncryptedUpload(undefined)} />
+    </div>}
     {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {creatingAlbum && <FolderForm parentName={newAlbumParent} busy={Boolean(busy)} error={error} onCreate={createAlbum}

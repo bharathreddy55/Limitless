@@ -117,6 +117,22 @@
 .saved-search { flex: 1 1 17rem; min-height: 2.85rem; }
 .saved-tools label { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .88rem; }
 .saved-tools select { max-width: 14rem; }
+.album-tools-panel, .album-management-panel {
+  display: grid; gap: .65rem; min-width: 0; margin-bottom: 1rem; padding: .8rem;
+  border: 1px solid var(--line); border-radius: .85rem;
+}
+.album-management-panel { background: var(--surface); }
+.album-tools-panel {
+  border-inline-start: .25rem solid var(--mint-ink);
+  background: color-mix(in srgb, var(--mint) 55%, var(--surface));
+}
+.album-tools-panel h2, .album-management-panel h2 { display: flex; align-items: center; gap: .45rem; font-size: .95rem; }
+.album-tools-panel h2 { color: var(--mint-ink); }
+.album-tools-panel .saved-tools, .album-tools-panel .album-photo-layout,
+.album-tools-panel .image-selection-actions, .album-tools-panel .saved-batch { margin: 0; }
+.album-tools-panel .saved-search { min-width: 0; background: var(--surface); }
+.album-tools-panel .saved-filters label { min-width: 0; }
+.album-tools-panel .album-photo-layout { max-width: 100%; }
 .saved-search-results { display: grid; gap: .45rem; list-style: none; padding: 0; margin: 0; }
 .saved-search-result { width: 100%; display: grid; text-align: start; justify-items: start; gap: .2rem; overflow-wrap: anywhere; }
 .saved-original-files { list-style: none; padding: 0; margin: 0; }
@@ -147,8 +163,8 @@
   .saved-heading h1 { font-size: clamp(1.7rem, 7vw, 2.4rem); }
   .saved-heading .saved-actions { width: 100%; }
   .saved-heading .button { flex: 1; padding-inline: .55rem; }
-  .saved-heading .saved-actions .saved-new-album, .saved-heading .saved-actions .saved-linked-search,
-  .saved-heading .saved-actions .saved-add-photos { flex-basis: 100%; }
+  .saved-heading .saved-workspace-actions > .button { flex: 0 0 auto; white-space: nowrap; }
+  .saved-heading .saved-actions .saved-new-album { flex-basis: 100%; }
   .telegram-album-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
   .telegram-album-cover { min-height: 4.3rem; }
   .telegram-subgroup-grid { gap: .55rem; }

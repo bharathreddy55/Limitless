@@ -28,11 +28,12 @@ const photoLayouts = [
   { id: 'names', label: 'Names only', pageSize: 0 },
 ] as const
 
-export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, busy, flat = false, selection, albumLayouts = false, loadOlderPhotos }: {
+export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderToolbar, busy, flat = false, selection, albumLayouts = false, loadOlderPhotos }: {
   files: T[]
   onOpen: (file: T) => void
   onFavorite: (file: T) => void
   renderThumbnail?: (file: T) => ReactNode
+  renderToolbar?: (layoutControl: ReactNode) => ReactNode
   busy: boolean
   flat?: boolean
   selection?: ReadonlySet<string>
@@ -103,8 +104,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
     </article>
   }
 
-  return <div className="timeline">
-    {photos.length > 0 && <div ref={layoutControl} className="album-photo-layout"
+  const layoutPicker = photos.length > 0 && <div ref={layoutControl} className="album-photo-layout"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setLayoutOpen(false) }}
       onKeyDown={event => {
         if (event.key === 'Escape' && layoutOpen) { event.stopPropagation(); closeLayout() }
@@ -123,7 +123,12 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
           {option.label}{layout.id === option.id && <Check size={16} aria-hidden="true" />}
         </button>)}
       </div>
-    </div>}
+    </div>
+
+  return <>
+    {renderToolbar?.(layoutPicker)}
+    {files.length > 0 && <div className="timeline">
+    {!renderToolbar && layoutPicker}
     {alternateLayout && <section aria-label="Album images">
       <div className={`media-grid album-photo-grid album-photo-${layout.id}`}>
         {shownPhotos.map(file => renderTile(file, layout.id === 'names'))}
@@ -151,7 +156,8 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
         </div>
       </section>
     })}
-  </div>
+    </div>}
+  </>
 }
 
 export function AlbumGrid({ folders, files, onOpen }: {
