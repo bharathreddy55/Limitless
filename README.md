@@ -1,4 +1,4 @@
-# Limitless 
+# Limitless
 
 Limitless manages files in Telegram Saved Messages and linked private subgroups. The web, Android, and iOS apps share the file manager. The mobile apps add native file picking, saving, sharing, and saved sign-in.
 
