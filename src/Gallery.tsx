@@ -18,9 +18,9 @@ function dayStart(time: number) {
 
 const groupDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
 
-const photoLayouts = [
+const mediaLayouts = [
   { id: 'timeline', label: 'Timeline', pageSize: 0 },
-  { id: 'single', label: 'Large photo', pageSize: 1 },
+  { id: 'single', label: 'Large preview', pageSize: 1 },
   { id: 'nine', label: '3 × 3 (9 per page)', pageSize: 9 },
   { id: 'sixteen', label: '4 × 4 (16 per page)', pageSize: 16 },
   { id: 'twenty-five', label: '5 × 5 (25 per page)', pageSize: 25 },
@@ -28,7 +28,7 @@ const photoLayouts = [
   { id: 'names', label: 'Names only', pageSize: 0 },
 ] as const
 
-export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderToolbar, busy, flat = false, selection, albumLayouts = false, showEmptyLayout = false, loadOlderPhotos }: {
+export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderToolbar, busy, flat = false, selection, albumLayouts = false, showEmptyLayout = false, loadOlderMedia }: {
   files: T[]
   onOpen: (file: T) => void
   onFavorite: (file: T) => void
@@ -39,20 +39,19 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   selection?: ReadonlySet<string>
   albumLayouts?: boolean
   showEmptyLayout?: boolean
-  loadOlderPhotos?: (through: number) => Promise<number>
+  loadOlderMedia?: (through: number) => Promise<number>
 }) {
-  const [layout, setLayout] = useState<(typeof photoLayouts)[number]>(photoLayouts[0])
+  const [layout, setLayout] = useState<(typeof mediaLayouts)[number]>(mediaLayouts[0])
   const [layoutOpen, setLayoutOpen] = useState(false)
   const layoutControl = useRef<HTMLDivElement>(null)
   const layoutButton = useRef<HTMLButtonElement>(null)
   const layoutId = useId()
   const [page, setPage] = useState(0)
-  const photos = albumLayouts ? files.filter(file => fileKind(file) === 'image') : []
-  const alternateLayout = photos.length > 0 && layout.id !== 'timeline'
-  const lastPage = layout.pageSize ? Math.max(0, Math.ceil(photos.length / layout.pageSize) - 1) : 0
+  const alternateLayout = albumLayouts && layout.id !== 'timeline'
+  const lastPage = layout.pageSize ? Math.max(0, Math.ceil(files.length / layout.pageSize) - 1) : 0
   const currentPage = Math.min(page, lastPage)
   const start = currentPage * layout.pageSize
-  const shownPhotos = layout.pageSize ? photos.slice(start, start + layout.pageSize) : photos
+  const shownMedia = layout.pageSize ? files.slice(start, start + layout.pageSize) : files
 
   useEffect(() => {
     if (!layoutOpen) return
@@ -69,8 +68,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   }
 
   const groups = new Map<number, T[]>()
-  for (const file of files) {
-    if (alternateLayout && fileKind(file) === 'image') continue
+  for (const file of alternateLayout ? [] : files) {
     const key = flat ? 0 : dayStart(file.addedAt)
     const group = groups.get(key)
     if (group) group.push(file)
@@ -83,7 +81,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   async function showNextPage() {
     const nextPage = currentPage + 1
     const end = (nextPage + 1) * layout.pageSize
-    const available = loadOlderPhotos && photos.length < end ? await loadOlderPhotos(end) : photos.length
+    const available = loadOlderMedia && files.length < end ? await loadOlderMedia(end) : files.length
     if (available > nextPage * layout.pageSize) setPage(nextPage)
   }
 
@@ -105,7 +103,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
     </article>
   }
 
-  const layoutPicker = albumLayouts && (photos.length > 0 || showEmptyLayout) && <div ref={layoutControl} className="album-photo-layout"
+  const layoutPicker = albumLayouts && (files.length > 0 || showEmptyLayout) && <div ref={layoutControl} className="album-photo-layout"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setLayoutOpen(false) }}
       onKeyDown={event => {
         if (event.key === 'Escape' && layoutOpen) { event.stopPropagation(); closeLayout() }
@@ -114,12 +112,12 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
         onClick={() => setLayoutOpen(open => !open)}>
         Layout <span className="album-current-layout">{layout.label}</span><ChevronDown size={16} aria-hidden="true" />
       </button>
-      <div id={layoutId} className="album-photo-options" role="group" aria-label="Image layout" hidden={!layoutOpen}>
-        {photoLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} disabled={busy} onClick={() => {
+      <div id={layoutId} className="album-photo-options" role="group" aria-label="Media layout" hidden={!layoutOpen}>
+        {mediaLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} disabled={busy} onClick={() => {
           setLayout(option)
           setPage(0)
           closeLayout()
-          if (option.pageSize >= 25 && photos.length < option.pageSize) void loadOlderPhotos?.(option.pageSize)
+          if (option.pageSize >= 25 && files.length < option.pageSize) void loadOlderMedia?.(option.pageSize)
         }}>
           {option.label}{layout.id === option.id && <Check size={16} aria-hidden="true" />}
         </button>)}
@@ -130,21 +128,20 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
     {renderToolbar?.(layoutPicker)}
     {files.length > 0 && <div className="timeline">
     {!renderToolbar && layoutPicker}
-    {alternateLayout && <section aria-label="Album images">
+    {alternateLayout && <section aria-label="Album media">
       <div className={`media-grid album-photo-grid album-photo-${layout.id}`}>
-        {shownPhotos.map(file => renderTile(file, layout.id === 'names'))}
+        {shownMedia.map(file => renderTile(file, layout.id === 'names'))}
       </div>
-      {layout.pageSize > 0 && (lastPage > 0 || loadOlderPhotos) && <nav className="album-photo-pages" aria-label="Photo pages">
-        <button className="icon-button" type="button" aria-label="Previous photo page" disabled={busy || currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+      {layout.pageSize > 0 && (lastPage > 0 || loadOlderMedia) && <nav className="album-photo-pages" aria-label="Media pages">
+        <button className="icon-button" type="button" aria-label="Previous media page" disabled={busy || currentPage === 0} onClick={() => setPage(currentPage - 1)}>
           <ChevronLeft size={20} aria-hidden="true" />
         </button>
-        <span aria-live="polite">Photos {start + 1}{shownPhotos.length > 1 ? `–${start + shownPhotos.length}` : ''} of {photos.length}{loadOlderPhotos ? ' loaded' : ''}</span>
-        <button className="icon-button" type="button" aria-label="Next photo page" disabled={busy || (currentPage >= lastPage && !loadOlderPhotos)} onClick={() => void showNextPage()}>
+        <span aria-live="polite">Items {start + 1}{shownMedia.length > 1 ? `–${start + shownMedia.length}` : ''} of {files.length}{loadOlderMedia ? ' loaded' : ''}</span>
+        <button className="icon-button" type="button" aria-label="Next media page" disabled={busy || (currentPage >= lastPage && !loadOlderMedia)} onClick={() => void showNextPage()}>
           <ChevronRight size={20} aria-hidden="true" />
         </button>
       </nav>}
     </section>}
-    {alternateLayout && groups.size > 0 && <h2 className="album-video-heading">Videos</h2>}
     {[...groups].map(([date, group]) => {
       const relative = date === today ? 'Today' : date === yesterday.getTime() ? 'Yesterday' : ''
       return <section className="day-group" key={date}>

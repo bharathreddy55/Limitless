@@ -944,8 +944,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const previousPhoto = photoIndex > 0 ? photos[photoIndex - 1] : undefined
   const nextPhoto = photoIndex >= 0 ? photos[photoIndex + 1] : undefined
 
-  async function appendOlderPhotos(through: number, signal?: AbortSignal) {
-    let matches = visibleImages
+  async function appendOlderMedia(through: number, signal: AbortSignal, imagesOnly: boolean) {
+    let matches = imagesOnly ? visibleImages : media
     if (!client) return matches
     let cursor = offset
     let loaded = files
@@ -957,7 +957,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       const page = await client.page(cursor, archiveChat ?? sourcePeer, signal)
       signal?.throwIfAborted()
       loaded = mergeFiles(loaded, page.files)
-      matches = loaded.map(withMetadata).filter(file => fileKind(file) === 'image' && matchesFilters(file))
+      matches = loaded.map(withMetadata).filter(file =>
+        matchesFilters(file) && (imagesOnly ? fileKind(file) === 'image' : isMedia(file)))
       setFiles(loaded)
       cursor = page.next
       setOffset(cursor)
@@ -965,14 +966,14 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     return matches
   }
 
-  async function fillPhotoPage(through: number) {
-    let found = visibleImages.length
+  async function fillMediaPage(through: number) {
+    let found = media.length
     if (!offset || pending.current) return found
     const request = new AbortController()
     photoPageRequest.current = request
-    await run('Loading older photos…', 'Could not load older photos. Try again.', async () => {
+    await run('Loading older media…', 'Could not load older media. Try again.', async () => {
       try {
-        found = (await appendOlderPhotos(through, request.signal)).length
+        found = (await appendOlderMedia(through, request.signal, Boolean(imageBatch))).length
       } catch (reason) {
         if (!request.signal.aborted) throw reason
       } finally {
@@ -989,7 +990,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     setPhotoNavigationMessage('Loading older photos…')
     void run('Loading older photos…', 'Could not load older photos. Try Next photo again.', async () => {
       try {
-        const older = await appendOlderPhotos(photoIndex + 2, request.signal)
+        const older = await appendOlderMedia(photoIndex + 2, request.signal, true)
         const current = older.findIndex(file => file.id === selection)
         const next = current >= 0 ? older[current + 1] : undefined
         if (next) openFile(next)
@@ -1566,7 +1567,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     </section>}
 
     {client && (!browsingAlbums || albumView) && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} albumLayouts={albumView} showEmptyLayout
-      onOpen={openFile} onFavorite={favorite} loadOlderPhotos={offset ? fillPhotoPage : undefined}
+      onOpen={openFile} onFavorite={favorite} loadOlderMedia={offset ? fillMediaPage : undefined}
       renderThumbnail={file => <SavedThumbnail session={client} file={file} />}
       renderToolbar={layoutControl => <><section className="album-tools-panel" aria-label={albumView ? 'Album tools' : 'Saved Messages tools'}>
         <h2><SlidersHorizontal size={17} aria-hidden="true" /> {albumView ? 'Album tools' : 'Saved Messages tools'}</h2>

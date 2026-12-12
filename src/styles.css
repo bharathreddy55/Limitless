@@ -199,7 +199,6 @@ h1, h2, p { margin: 0; }
 }
 .album-photo-names .tile-favorite { opacity: 1; }
 .album-photo-pages { justify-content: center; margin-top: .5rem; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
-.album-video-heading { font-size: 1.05rem; }
 @media (pointer: coarse) {
   .album-photo-options button { min-height: var(--touch-size); }
 }
