@@ -413,6 +413,7 @@ export function App() {
         onClose={closeDialog} onSave={id => moveImages(selectedImages, id)} />}
       {dialog?.kind === 'settings' && <Settings theme={theme} onTheme={changeTheme} onClose={closeDialog} busy={busy} error={error} />}
       {activeFile && <FileDetails key={activeFile.id} file={activeFile} folders={folders} busy={busy} error={error} onClose={closeDialog}
+        photos={photos} onOpenPhoto={openFile}
         onMove={(folderId) => updateFile({ ...activeFile, folderId })} onRemove={() => deleteFile(activeFile)}
         onFavorite={() => favorite(activeFile)} onPrevious={previous && (() => openFile(previous))} onNext={next && (() => openFile(next))} />}
       {imagesToDelete && <DeleteImagesDialog names={imagesToDelete.map(file => file.name)} busy={busy} error={error} onConfirm={deleteLocalImages}

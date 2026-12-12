@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Archive, ChevronLeft, ChevronRight, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
+import { Archive, ChevronLeft, ChevronRight, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, ImageOff, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
 import { deviceName, deviceSaveLabel, exportDeviceFile, isNativeApp } from './native-device'
 import { canPreviewImage, fileKind, folderPaths, formatDate, formatSize, type DisplayFile, type Folder, type LibraryFile, type Theme } from './library'
 
@@ -20,6 +20,14 @@ export function FileBadge({ file }: { file: DisplayFile }) {
   const kind = fileKind(file)
   const Icon = fileIcons[kind]
   return <span className={`file-badge ${kind}`}><Icon size={19} aria-hidden="true" /></span>
+}
+
+export function PhotoThumbnail({ file }: { file: LibraryFile }) {
+  const url = useObjectUrl(canPreviewImage(file) ? file.content : undefined)
+  const [failed, setFailed] = useState(false)
+  return url && !failed
+    ? <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+    : <ImageOff size={24} aria-hidden="true" />
 }
 
 export function DeviceFileActions({ content, name, disabled = false }: { content: Blob; name: string; disabled?: boolean }) {
@@ -229,7 +237,45 @@ export function handlePreviewArrows(event: KeyboardEvent<HTMLDialogElement>, onP
   }
 }
 
-export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavorite, onPrevious, onNext, busy, error }: {
+export function PhotoTimeline<T extends DisplayFile>({ photos, activeId, onOpen, thumbnail, disabled, onLoadOlder }: {
+  photos: T[]
+  activeId: string
+  onOpen: (photo: T) => void
+  thumbnail: (photo: T) => ReactNode
+  disabled?: boolean
+  onLoadOlder?: () => void
+}) {
+  const strip = useRef<HTMLDivElement>(null)
+  const activeButton = useRef<HTMLButtonElement>(null)
+  const index = photos.findIndex(photo => photo.id === activeId)
+
+  useEffect(() => {
+    const track = strip.current
+    const button = activeButton.current
+    if (!track || !button) return
+    const viewport = track.getBoundingClientRect()
+    const item = button.getBoundingClientRect()
+    track.scrollLeft += (item.left + item.width / 2) - (viewport.left + viewport.width / 2)
+  }, [activeId, index])
+
+  if (index < 0) return null
+  return <section className="photo-timeline" aria-label="Photo timeline">
+    <div className="photo-timeline-header">
+      <span>Photo {index + 1} of {photos.length} · {formatDate(photos[index].addedAt)}</span>
+      {onLoadOlder && <button className="photo-timeline-more" type="button" disabled={disabled} onClick={onLoadOlder}>Load older photos</button>}
+    </div>
+    <div className="photo-timeline-strip" ref={strip}>
+      {photos.map(photo => <button key={photo.id} type="button"
+        ref={photo.id === activeId ? activeButton : undefined} aria-current={photo.id === activeId ? 'true' : undefined}
+        aria-label={`View ${photo.name}`} title={`${photo.name} · ${formatDate(photo.addedAt)}`}
+        disabled={disabled} onClick={() => { if (photo.id !== activeId) onOpen(photo) }}>
+        {thumbnail(photo)}
+      </button>)}
+    </div>
+  </section>
+}
+
+export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavorite, onPrevious, onNext, photos, onOpenPhoto, busy, error }: {
   file: LibraryFile
   folders: Folder[]
   onMove: (folderId: string | null) => void
@@ -238,6 +284,8 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
   onFavorite: () => void
   onPrevious?: () => void
   onNext?: () => void
+  photos: LibraryFile[]
+  onOpenPhoto: (photo: LibraryFile) => void
   busy: boolean
   error: string
 }) {
@@ -265,6 +313,8 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
         {(mediaFailed || (kind === 'image' && !canShowImage)) && <p>Preview unavailable. Download this file to open it.</p>}
         <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} photo={kind === 'image'} />
       </div>}
+      {kind === 'image' && <PhotoTimeline photos={photos} activeId={file.id} onOpen={onOpenPhoto} disabled={confirm || busy}
+        thumbnail={photo => <PhotoThumbnail file={photo} />} />}
       <div id={actionsId} className="dialog-body" hidden={kind === 'image' && !actionsOpen}>
         {url && kind === 'pdf' && (
           <object className="pdf-preview" data={url} type="application/pdf" aria-label={`Preview of ${file.name}`}>

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Download, FileImage, FolderInput, Heart, Trash2 } from 'lucide-react'
-import { DeviceFileActions, FileBadge, Modal, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
+import { DeviceFileActions, FileBadge, Modal, PhotoTimeline, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
 import { isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
 import { canPreviewImage, displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
@@ -82,7 +82,7 @@ function DownloadVerification({ content }: { content: Blob }) {
 }
 
 export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onFavorite, onDelete, onClose, onPrevious, onNext,
-  navigationMessage, organizing, organizeError }: {
+  photos, onOpenPhoto, onLoadOlderPhotos, navigationMessage, organizing, organizeError }: {
   file: SavedFile & { tags?: string[] }
   session: SavedSession
   folders: Folder[]
@@ -94,6 +94,9 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   onClose: () => void
   onPrevious?: () => void
   onNext?: () => void
+  photos: SavedFile[]
+  onOpenPhoto: (photo: SavedFile) => void
+  onLoadOlderPhotos?: () => void
   navigationMessage?: string
   organizing: boolean
   organizeError: string
@@ -201,6 +204,8 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
       <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={navigationDisabled} photo />
       {navigationMessage && <p className="photo-navigation-message" role="status">{navigationMessage}</p>}
     </div>}
+    {image && <PhotoTimeline photos={photos} activeId={file.id} onOpen={onOpenPhoto} onLoadOlder={onLoadOlderPhotos}
+      disabled={navigationDisabled} thumbnail={photo => <SavedThumbnail file={photo} session={session} />} />}
     {preview && url && kind === 'video' && <div className="media-stage"><video src={url} controls playsInline aria-label={file.name} /></div>}
     <div id={actionsId} className="dialog-body" hidden={image && !actionsOpen}>
       {preview && url && kind === 'pdf' && <object className="pdf-preview" data={url} type="application/pdf" aria-label={file.name}>

@@ -1,15 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, Film, Folder, Heart, ImageOff } from 'lucide-react'
-import { FileBadge, useObjectUrl } from './components'
-import { canPreviewImage, displaySize, fileKind, folderPaths, formatDate, type DisplayFile, type Folder as LibraryFolder, type LibraryFile } from './library'
-
-function PhotoThumbnail({ file }: { file: LibraryFile }) {
-  const url = useObjectUrl(canPreviewImage(file) ? file.content : undefined)
-  const [failed, setFailed] = useState(false)
-  return url && !failed
-    ? <img src={url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
-    : <ImageOff size={24} aria-hidden="true" />
-}
+import { FileBadge, PhotoThumbnail } from './components'
+import { displaySize, fileKind, folderPaths, formatDate, type DisplayFile, type Folder as LibraryFolder, type LibraryFile } from './library'
 
 function dayStart(time: number) {
   const date = new Date(time)

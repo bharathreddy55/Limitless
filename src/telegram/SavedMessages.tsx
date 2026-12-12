@@ -966,16 +966,22 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     return matches
   }
 
-  async function fillMediaPage(through: number) {
-    let found = media.length
+  async function fillMediaPage(through: number, inPhotoTimeline = false) {
+    const imagesOnly = inPhotoTimeline || Boolean(imageBatch)
+    let found = imagesOnly ? visibleImages.length : media.length
     if (!offset || pending.current) return found
     const request = new AbortController()
     photoPageRequest.current = request
-    await run('Loading older media…', 'Could not load older media. Try again.', async () => {
+    if (inPhotoTimeline) setPhotoNavigationMessage('Loading older photos…')
+    await run(imagesOnly ? 'Loading older photos…' : 'Loading older media…', 'Could not load older items. Try again.', async () => {
       try {
-        found = (await appendOlderMedia(through, request.signal, Boolean(imageBatch))).length
+        found = (await appendOlderMedia(through, request.signal, imagesOnly)).length
+        if (inPhotoTimeline) setPhotoNavigationMessage(found > visibleImages.length ? '' : 'No older photos in this view.')
       } catch (reason) {
-        if (!request.signal.aborted) throw reason
+        if (!request.signal.aborted) {
+          if (inPhotoTimeline) setPhotoNavigationMessage('Could not load older photos. Try again.')
+          throw reason
+        }
       } finally {
         if (photoPageRequest.current === request) photoPageRequest.current = null
       }
@@ -1655,6 +1661,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     </Modal>}
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
       organizing={Boolean(busy)} organizeError={error} navigationMessage={photoNavigationMessage}
+      photos={photos} onOpenPhoto={openFile}
+      onLoadOlderPhotos={photoIndex >= 0 && offset ? () => void fillMediaPage(photos.length + 24, true) : undefined}
       onClose={() => { photoPageRequest.current?.abort(); setPhotoNavigationMessage(''); setSelection(undefined); setLinkedSelection(undefined); setError('') }}
       onPrevious={previousPhoto ? () => openFile(previousPhoto) : undefined}
       onNext={nextPhoto ? () => openFile(nextPhoto) : photoIndex >= 0 && offset ? openOlderPhoto : undefined}

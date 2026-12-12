@@ -122,6 +122,7 @@ export async function createSavedSession() {
   const { client } = connection
   const groupPeers = new Map<number, tl.RawInputPeerChannel>()
   const archivePeers = new Map<number, tl.TypeInputPeer | null>()
+  const thumbnailCache = new Map<string, Blob>()
 
   function rememberGroup(chat: Chat, peer: tl.RawInputPeerChannel): TelegramChatAddress {
     groupPeers.set(chat.id, peer)
@@ -462,9 +463,19 @@ export async function createSavedSession() {
 
     async thumbnail(file: SavedFile, signal: AbortSignal) {
       checkAccount(file)
+      signal.throwIfAborted()
+      const key = `${file.id}:${file.media.raw.id}`
+      const cached = thumbnailCache.get(key)
+      if (cached) return cached
       const preview = file.media.getThumbnail('m') ?? file.media.getThumbnail('b') ?? file.media.getThumbnail('s') ?? file.media.getThumbnail('i')
       if (!preview || (preview.fileSize !== undefined && preview.fileSize > thumbnailLimit)) return
-      return downloadWithin(preview, 'image/jpeg', thumbnailLimit, signal, 8000)
+      const thumbnail = await downloadWithin(preview, 'image/jpeg', thumbnailLimit, signal, 8000)
+      thumbnailCache.set(key, thumbnail)
+      if (thumbnailCache.size > 48) {
+        const oldest = thumbnailCache.keys().next()
+        if (!oldest.done) thumbnailCache.delete(oldest.value)
+      }
+      return thumbnail
     },
   }
 }

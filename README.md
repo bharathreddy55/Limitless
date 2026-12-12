@@ -81,6 +81,8 @@ In Telegram albums, **Album tools** groups search, filters, file selection, and 
 
 Open **Layout** to choose **Timeline**, **Large preview**, **3 × 3**, **4 × 4**, **5 × 5**, **6 × 6**, or **Names only**. Photos and videos share the selected layout. Choose **Load more** to add the next batch below the items already shown. Click an item to open its preview.
 
+In a photo preview, scroll the thumbnail timeline below the image and choose a photo to jump to it. The strip highlights the current photo and shows its date. In Telegram albums, **Load older photos** extends the timeline when more history is available.
+
 Use **Move to Deleted albums** inside a Telegram album to remove it and its descendants from the Telegram album browser on this device. Restore them from **Deleted albums** on the Albums home. Telegram keeps the original files and chats.
 
 Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selection from Telegram** asks for confirmation. For one photo, open the preview and choose **Delete image from Telegram** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.
