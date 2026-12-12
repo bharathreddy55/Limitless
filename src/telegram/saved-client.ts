@@ -85,7 +85,7 @@ function savedFile(accountId: number, message: Message, source: FileSource): Sav
   }
 }
 
-async function appTelegramConfig(): Promise<{ apiId: number; apiHash: string }> {
+async function appTelegramConfig(): Promise<{ apiId: number; apiHash: string } | { apiId: number; login: 'broker' }> {
   if (isNativeApp) {
     try {
       return await nativeDevice.readConfig()
@@ -103,10 +103,28 @@ async function appTelegramConfig(): Promise<{ apiId: number; apiHash: string }> 
   return response.json()
 }
 
+async function requestProductionCode(phone: string) {
+  const response = await fetch('/api/telegram-request-code', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }),
+    cache: 'no-store', signal: AbortSignal.timeout(25000),
+  })
+  const payload = response.headers.get('Content-Type')?.startsWith('application/json') ? await response.json() : null
+  if (!response.ok) {
+    const fallback = response.status === 429 ? 'Too many code requests. Wait a few minutes before trying again.' : 'Could not request the Telegram sign-in code. Try again.'
+    throw new TelegramError(typeof payload?.message === 'string' ? payload.message : fallback)
+  }
+  if (typeof payload?.session !== 'string' || typeof payload.code?.phoneCodeHash !== 'string') {
+    throw new TelegramError('Telegram did not return a sign-in challenge. Try again.')
+  }
+  return payload
+}
+
 export async function createSavedSession() {
-  const { apiId, apiHash } = await appTelegramConfig()
+  const config = await appTelegramConfig()
+  const broker = 'login' in config && config.login === 'broker'
   const { TelegramClient } = await import('./client-constructor')
-  const connection = createConnection(TelegramClient, 'production', apiId, apiHash, {
+  // Telegram only requires the app hash for the initial code request in this flow.
+  const connection = createConnection(TelegramClient, 'production', config.apiId, 'apiHash' in config ? config.apiHash : '0'.repeat(32), {
     middlewares: [
       (ctx, next) => next({ ...ctx, params: {
         ...ctx.params,
@@ -118,7 +136,7 @@ export async function createSavedSession() {
       } }),
       ...networkMiddlewares.basic(),
     ],
-  })
+  }, broker ? requestProductionCode : undefined)
   const { client } = connection
   const groupPeers = new Map<number, tl.RawInputPeerChannel>()
   const archivePeers = new Map<number, tl.TypeInputPeer | null>()

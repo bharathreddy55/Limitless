@@ -3,6 +3,9 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/telegram-request-code.js": { "maxDuration": 30, "includeFiles": "node_modules/@mtcute/wasm/mtcute.wasm" }
+  },
   "rewrites": [
     { "source": "/__limitless/telegram-config", "destination": "/api/telegram-config" }
   ],

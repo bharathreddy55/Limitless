@@ -6,7 +6,7 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 
 | Platform | Access |
 | --- | --- |
-| Web | [Open Limitless Production](https://limitless-tan.vercel.app/) · Vercel access required |
+| Web | [Open Limitless Production](https://limitless-tan.vercel.app/) |
 | Android | [Download Limitless Android Beta 13 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v13/limitless-beta-13.apk) · [Installation and setup](#run-the-android-app) |
 | iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
 
@@ -151,9 +151,11 @@ On the other device, sign in to the same Telegram account, choose **Load latest 
 
 New libraries include [sample photos](public/demo/CREDITS.md).
 
-### Protected web production
+### Web production
 
-Deploy `main` to Vercel Production at [Limitless Production](https://limitless-tan.vercel.app/). Keep Vercel Authentication set to **All Deployments** and set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` as sensitive Production variables. The browser receives Telegram app configuration through the protected sign-in endpoint on the production address. Confirm that a fresh browser has to authenticate with Vercel before it can access either the homepage or the configuration endpoint. [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
+Deploy `main` to Vercel Production at [Limitless Production](https://limitless-tan.vercel.app/). Set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` as sensitive Production variables. Production returns the public API ID to the browser. The code request runs on the server, and the browser submits the Telegram code and any two-step password directly to Telegram.
+
+Before allowing public access to the production domain, apply a Vercel Firewall rate limit to `POST /api/telegram-request-code` and confirm that the Production configuration response contains no API hash. Use **Standard Protection** to keep Preview domains protected. Before rolling back to a build that returned the API hash on Production, switch back to **All Deployments** protection. [Vercel Firewall rate limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)
 
 Moving from Preview to Production changes the site address. Export an **Organization backup** from Preview, then sign in to the same Telegram account on Production and restore it to bring over browser-stored organization data. The Telegram files stay in your account.
 

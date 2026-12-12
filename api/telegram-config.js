@@ -6,7 +6,7 @@ export default {
   fetch(request) {
     const url = new URL(request.url)
     const { VERCEL_ENV, VERCEL_URL, VERCEL_BRANCH_URL } = process.env
-    // Vercel Authentication must cover both the production domain and previews.
+    // Only protected Preview builds use the legacy direct browser configuration.
     const production = VERCEL_ENV === 'production' && url.host === 'limitless-tan.vercel.app'
     const preview = VERCEL_ENV === 'preview' && (url.host === VERCEL_URL || url.host === VERCEL_BRANCH_URL)
     if (url.protocol !== 'https:' || !url.host.endsWith('.vercel.app') || (!production && !preview)) {
@@ -24,6 +24,6 @@ export default {
 
     const config = readTelegramConfig(process.env)
     if (!config) return new Response(null, { status: 503, headers: cachePolicy })
-    return Response.json(config, { headers: cachePolicy })
+    return Response.json(production ? { apiId: config.apiId, login: 'broker' } : config, { headers: cachePolicy })
   },
 }

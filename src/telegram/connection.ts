@@ -14,6 +14,8 @@ export const codeInstructions = {
 }
 
 export type CodeChallenge = { kind: 'code'; delivery: keyof typeof codeInstructions; retryAt?: number; length?: number }
+type SentChallenge = Pick<SentCode, 'type' | 'phoneCodeHash' | 'nextType' | 'timeout' | 'length'>
+type StartCode = (phone: string) => Promise<{ session: string; code: SentChallenge }>
 
 function isCodeDelivery(type: string): type is keyof typeof codeInstructions {
   return Object.hasOwn(codeInstructions, type)
@@ -66,7 +68,7 @@ export function describeFailure(error: unknown, fallback: string, environment: T
   return fallback
 }
 
-export function createConnection(Client: typeof TelegramClient, environment: TelegramEnvironment, apiId: number, apiHash: string, network?: BaseTelegramClientOptions['network']) {
+export function createConnection(Client: typeof TelegramClient, environment: TelegramEnvironment, apiId: number, apiHash: string, network?: BaseTelegramClientOptions['network'], startCode?: StartCode) {
   if (!Number.isInteger(apiId) || apiId <= 0 || apiId > 2_147_483_647 || !/^[a-f\d]{32}$/i.test(apiHash)) {
     throw new TelegramError('Enter the numeric API ID and the 32-character API hash from Telegram.')
   }
@@ -84,7 +86,7 @@ export function createConnection(Client: typeof TelegramClient, environment: Tel
   let challenge: { phone: string; phoneCodeHash: string; retryAt?: number } | undefined
   let accountId: number | undefined
 
-  function acceptCode(phone: string, sent: SentCode): CodeChallenge {
+  function acceptCode(phone: string, sent: SentChallenge): CodeChallenge {
     const delivery = sent.type
     if (!isCodeDelivery(delivery)) {
       challenge = undefined
@@ -104,6 +106,11 @@ export function createConnection(Client: typeof TelegramClient, environment: Tel
     client,
     async requestCode(phoneInput: string) {
       const phone = normalizePhone(phoneInput)
+      if (startCode) {
+        const { session, code } = await startCode(phone)
+        await client.importSession(session)
+        return acceptCode(phone, code)
+      }
       const config = await client.call({ _: 'help.getConfig' }, {
         timeout: 15000, floodSleepThreshold: 0, abortSignal: AbortSignal.timeout(15000),
       })
