@@ -43,13 +43,18 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
           window.Capacitor = {
             PluginHeaders: [{
               name: 'LimitlessDevice',
-              methods: ['status', 'configure'].map((name) => ({ name, rtype: 'promise' })),
+              methods: ['status', 'configure', 'beginFile', 'appendFile', 'openFile', 'discardFile'].map((name) => ({ name, rtype: 'promise' })),
             }],
             nativePromise: async (plugin, method, options) => {
               if (plugin === 'LimitlessDevice' && method === 'status') return { configured, savedSession: false }
               if (plugin === 'LimitlessDevice' && method === 'configure' && options.apiId === 1) {
                 configured = true
                 return
+              }
+              if (platform === 'android' && plugin === 'LimitlessDevice') {
+                if (method === 'beginFile' && options.mime === 'application/pdf') return { key: 'fixture-pdf' }
+                if (options.key === 'fixture-pdf' && ['appendFile', 'discardFile'].includes(method)) return
+                if (options.key === 'fixture-pdf' && method === 'openFile') { window.openedPdf = true; return }
               }
               throw new Error('Unexpected request to the native bridge')
             },
@@ -291,6 +296,16 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         const nav = phone.getByRole('navigation', { name: 'Library navigation' })
         await nav.getByRole('button', { name: 'Albums' }).click()
         assert.equal(await nav.getByRole('button', { name: 'Albums' }).getAttribute('aria-current'), 'page')
+        if (platform === 'android') {
+          await phone.getByRole('button', { name: /^Documents\b/ }).click()
+          await phone.getByRole('button', { name: /^Launch checklist\.pdf\b/ }).click()
+          const pdf = phone.getByRole('dialog', { name: 'Launch checklist.pdf' })
+          await pdf.getByRole('button', { name: 'Open PDF', exact: true }).click()
+          await pdf.getByText('Opened in your PDF viewer.', { exact: true }).waitFor()
+          assert.equal(await phone.evaluate(() => window.openedPdf), true)
+          await pdf.getByRole('button', { name: 'Close dialog', exact: true }).click()
+          await nav.getByRole('button', { name: 'Albums' }).click()
+        }
         await phone.getByRole('button', { name: 'New album', exact: true }).click()
         const dialog = phone.getByRole('dialog', { name: 'New album' })
         await dialog.getByLabel('Album name').fill('Weekend')
@@ -701,6 +716,32 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await second.getByLabel('Phone number', { exact: true }).waitFor()
         await third.reload()
         await third.getByLabel('Phone number', { exact: true }).waitFor()
+        const android = await shared.newPage()
+        await android.setViewportSize({ width: 390, height: 780 })
+        await android.addInitScript(() => {
+          window.androidBridge = {}
+          window.Capacitor = {
+            PluginHeaders: [{ name: 'LimitlessDevice', methods: ['status', 'readConfig', 'saveSession'].map(name => ({ name, rtype: 'promise' })) }],
+            nativePromise: async (_plugin, method) => {
+              if (method === 'status') return { configured: true, savedSession: false }
+              if (method === 'readConfig') return { apiId: 1, apiHash: 'a'.repeat(32) }
+              if (method === 'saveSession') return
+              throw new Error('Unexpected native request')
+            },
+          }
+        })
+        await android.goto(origin)
+        await android.getByLabel('Country code', { exact: true }).selectOption('US')
+        await android.getByLabel('Phone number', { exact: true }).fill('5550100101')
+        await android.getByRole('button', { name: 'Request sign-in code' }).click()
+        await android.getByLabel('Sign-in code', { exact: true }).fill('12345')
+        await android.getByRole('button', { name: 'Verify and sign in' }).click()
+        await albums(android).waitFor()
+        const androidTabs = android.getByRole('navigation', { name: 'Quick navigation' })
+        for (const label of ['Albums', 'Saved', 'Search', 'On device']) await androidTabs.getByText(label, { exact: true }).waitFor()
+        assert.ok(await androidTabs.evaluate(nav => nav.getBoundingClientRect().bottom >= innerHeight - 1))
+        await androidTabs.getByRole('button', { name: 'Open Saved Messages' }).click()
+        await android.getByRole('heading', { name: 'Saved Messages', exact: true }).waitFor()
         await shared.close()
       })
 

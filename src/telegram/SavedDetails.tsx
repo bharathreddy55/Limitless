@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Download, FileImage, FolderInput, Heart, Trash2 } from 'lucide-react'
 import { DeviceFileActions, FileBadge, Modal, PhotoFrame, PhotoTimeline, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
-import { isNativeApp } from '../native-device'
+import { exportDeviceFile, isAndroidApp, isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
 import { canPreviewImage, displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
 import { describeFailure } from './connection'
@@ -113,6 +113,7 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   const kind = fileKind(file)
   const image = kind === 'image'
   const previewable = kind === 'video' || kind === 'pdf'
+  const useAndroidPdfViewer = isAndroidApp && kind === 'pdf'
   const initialFile = useRef(file)
   const [actionsOpen, setActionsOpen] = useState(false)
   const actionsId = useId()
@@ -163,8 +164,13 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
       if (!controller.signal.aborted) {
         download.current = null
         setRetainedBytes(0)
-        setPreview(forPreview)
+        setPreview(forPreview && !useAndroidPdfViewer)
         setBlob(content)
+        if (forPreview && useAndroidPdfViewer) {
+          await exportDeviceFile(content, file.name, 'open').catch(reason => {
+            setError(reason instanceof Error ? reason.message : 'Android could not open this PDF.')
+          })
+        }
       }
     } catch (reason) {
       if (controller.signal.aborted) {
@@ -256,8 +262,8 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
         </button>}
         {file.source?.channelId && <a className="button" href={`https://t.me/c/${file.source.channelId}/${file.messageId}`}
           target="_blank" rel="noreferrer">Open in Telegram</a>}
-        {previewable && !preview && <button className="button" disabled={Boolean(active) || retainedBytes > 0 || (file.bytes ?? 0) > previewLimit} onClick={() => void getFile(true)}>Preview</button>}
-        {isNativeApp && saveContent ? <DeviceFileActions content={saveContent} name={file.name} />
+        {previewable && !preview && !(useAndroidPdfViewer && saveContent) && <button className="button" disabled={Boolean(active) || retainedBytes > 0 || (file.bytes ?? 0) > previewLimit} onClick={() => void getFile(true)}>{useAndroidPdfViewer ? 'Open PDF' : 'Preview'}</button>}
+        {isNativeApp && saveContent ? <DeviceFileActions content={saveContent} name={file.name} disabled={Boolean(active)} openPdf={useAndroidPdfViewer} />
           : url ? <a className="button primary" href={url} download={file.name}><Download size={17} /> Save file</a>
           : <button className="button primary" disabled={Boolean(active) || (file.bytes ?? 0) > downloadLimit} onClick={() => void getFile(false)}>
             <Download size={17} /> {retainedBytes > 0 && !active ? 'Resume download' : 'Download'}

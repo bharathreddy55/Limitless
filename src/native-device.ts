@@ -14,12 +14,14 @@ interface LimitlessDevice {
   appendFile(options: { key: string; data: string }): Promise<void>
   saveFile(options: { key: string }): Promise<{ saved: boolean; location: string }>
   shareFile(options: { key: string }): Promise<{ shared: boolean } | void>
+  openFile(options: { key: string }): Promise<void>
   discardFile(options: { key: string }): Promise<void>
 }
 
 const platform = Capacitor.getPlatform()
 const isIOSApp = platform === 'ios'
 export const isNativeApp = isIOSApp || platform === 'android'
+export const isAndroidApp = platform === 'android'
 export const deviceName = isIOSApp ? 'iOS' : 'Android'
 export const deviceSaveLabel = isIOSApp ? 'Save to Files' : 'Save to Downloads'
 export const nativeDevice = registerPlugin<LimitlessDevice>('LimitlessDevice')
@@ -46,7 +48,7 @@ function encodeChunk(bytes: Uint8Array) {
 
 let exportingFile = false
 
-export async function exportDeviceFile(file: Blob, name: string, action: 'save' | 'share') {
+export async function exportDeviceFile(file: Blob, name: string, action: 'save' | 'share' | 'open') {
   if (exportingFile) throw new Error('Finish saving or sharing the current file first.')
   exportingFile = true
   let key: string | undefined
@@ -61,6 +63,10 @@ export async function exportDeviceFile(file: Blob, name: string, action: 'save' 
     if (action === 'share') {
       const result = await nativeDevice.shareFile({ key })
       return result ? result.shared ? 'File shared.' : 'Share cancelled.' : 'Share sheet opened.'
+    }
+    if (action === 'open') {
+      await nativeDevice.openFile({ key })
+      return 'Opened in your PDF viewer.'
     }
     const result = await nativeDevice.saveFile({ key })
     return result.saved ? `Saved to ${result.location}.` : 'Save cancelled.'

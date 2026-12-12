@@ -1,6 +1,7 @@
 package app.limitless.mobile;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -268,6 +269,33 @@ public class LimitlessDevicePlugin extends Plugin {
                 call.resolve();
             } catch (Exception error) {
                 call.reject("Android could not open the share sheet.");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void openFile(PluginCall call) {
+        Transfer transfer = completeTransfer(call);
+        if (transfer == null) return;
+        if (!"application/pdf".equals(transfer.mime)) {
+            call.reject("Choose a PDF to open in an Android viewer.");
+            return;
+        }
+        getActivity().runOnUiThread(() -> {
+            try {
+                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", transfer.file);
+                Intent intent = new Intent(Intent.ACTION_VIEW);
+                intent.setDataAndType(uri, transfer.mime);
+                intent.setClipData(ClipData.newRawUri(transfer.file.getName(), uri));
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getActivity().startActivity(intent);
+                // Retain the cache file so the viewer can finish reading it after this call returns.
+                transfers.remove(call.getString("key", ""));
+                call.resolve();
+            } catch (ActivityNotFoundException error) {
+                call.reject("No PDF viewer is installed. You can save the PDF to Downloads instead.");
+            } catch (Exception error) {
+                call.reject("Android could not open the PDF. Try saving it to Downloads.");
             }
         });
     }

@@ -344,6 +344,25 @@
   .telegram-sidebar button, .telegram-album-origins button { min-height: var(--touch-size); }
   .telegram-sidebar-header .telegram-sidebar-toggle, .telegram-shortcuts .icon-button, .telegram-archive-notice > button { min-width: var(--touch-size); min-height: var(--touch-size); }
 }
+.android-tab-label { display: none; }
+@media (max-width: 790px) {
+  .telegram-shell-android { grid-template-rows: var(--telegram-header-height) auto minmax(0, 1fr) auto; }
+  .telegram-shell-android .telegram-sidebar { grid-row: 2; }
+  .telegram-shell-android .telegram-main { grid-row: 3; padding: 1rem .7rem 1.5rem; }
+  .telegram-shell-android .telegram-shortcuts {
+    grid-row: 4; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .18rem;
+    padding: .3rem .45rem calc(.3rem + env(safe-area-inset-bottom, 0px));
+    border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--surface);
+  }
+  .telegram-shell-android .telegram-shortcuts .icon-button {
+    display: flex; flex-direction: column; justify-content: center; gap: .2rem; width: 100%; min-width: 0;
+    min-height: 3.2rem; margin: 0; padding: .15rem; border-radius: .75rem;
+  }
+  .telegram-shell-android .android-tab-label { display: block; font-size: .68rem; line-height: 1.15; font-weight: 650; }
+}
+@media (max-width: 790px) and (max-height: 440px) {
+  .telegram-shell-android:has(input:focus, textarea:focus) .telegram-shortcuts { display: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .telegram-library .telegram-album-card { transition: border-color 140ms ease, box-shadow 140ms ease; }
   .telegram-library .telegram-album-card:not(:disabled):hover { box-shadow: var(--shadow-soft); }

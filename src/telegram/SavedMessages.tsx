@@ -3,7 +3,7 @@ import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode
 import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, HardDrive, ImagePlus, Images, Infinity, LockKeyhole, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, SlidersHorizontal, X } from 'lucide-react'
 import { AlbumChangeDialog, DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
-import { deviceName, nativeDevice, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
+import { deviceName, nativeDevice, importDeviceSetup, isAndroidApp, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, type Folder, type Theme } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, clearImageCopy, createTelegramAlbum, addTelegramSubgroup, editFolder, editTelegramSubgroup, ensureTelegramAlbumPath, finishImageMove, moveAlbumPath, readImageCopy, rememberImageCopy, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
   updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
@@ -1360,9 +1360,9 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   }
   const currentPhotoCount = currentChat && photoCounts.get(currentChat.chatId)
   const libraryLinks = [
-    { label: 'Albums', shortcut: 'Open albums', icon: FolderOpen, current: sourceId !== '', open: () => openAlbums(null) },
-    { label: 'Saved Messages', shortcut: 'Open Saved Messages', icon: Bookmark, current: sourceId === '', open: () => changeSource('') },
-    { label: 'Search linked chats', shortcut: 'Find linked files', icon: Search, current: false, open: () => setLinkedSearch(true) },
+    { label: 'Albums', mobileLabel: 'Albums', shortcut: 'Open albums', icon: FolderOpen, current: sourceId !== '', open: () => openAlbums(null) },
+    { label: 'Saved Messages', mobileLabel: 'Saved', shortcut: 'Open Saved Messages', icon: Bookmark, current: sourceId === '', open: () => changeSource('') },
+    { label: 'Search linked chats', mobileLabel: 'Search', shortcut: 'Find linked files', icon: Search, current: false, open: () => setLinkedSearch(true) },
   ]
 
   async function updateDeletedAlbum(item: DeletedTelegramAlbum, deleted: boolean) {
@@ -1380,7 +1380,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     if (saved) setNotice(deleted ? 'Album moved to Deleted albums.' : 'Album restored.')
   }
 
-  return <main className={`saved-workspace telegram-library telegram-shell${sidebarOpen ? '' : ' telegram-shell-collapsed'}`}>
+  return <main className={`saved-workspace telegram-library telegram-shell${sidebarOpen ? '' : ' telegram-shell-collapsed'}${isAndroidApp ? ' telegram-shell-android' : ''}`}>
     <header className="telegram-sidebar-header">
       <div className="brand"><span className="brand-icon"><Infinity size={21} aria-hidden="true" /></span> Limitless</div>
       <button className="icon-button telegram-sidebar-toggle" type="button" aria-expanded={sidebarOpen} aria-controls={sidebarId}
@@ -1390,11 +1390,11 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       </button>
     </header>
     <nav aria-label="Quick navigation" className="telegram-shortcuts">
-      {libraryLinks.map(({ shortcut, icon: Icon, current, open }) => <button key={shortcut} className="icon-button"
+      {libraryLinks.map(({ shortcut, mobileLabel, icon: Icon, current, open }) => <button key={shortcut} className="icon-button"
         type="button" aria-label={shortcut} title={shortcut} aria-current={current ? 'page' : undefined}
-        disabled={navigationDisabled} onClick={open}><Icon size={19} aria-hidden="true" /></button>)}
+        disabled={navigationDisabled} onClick={open}><Icon size={19} aria-hidden="true" />{isAndroidApp && <span className="android-tab-label">{mobileLabel}</span>}</button>)}
       <button className="icon-button telegram-shortcut-device" type="button" aria-label="Open local library" title="Open local library"
-        onClick={onBack}><HardDrive size={19} aria-hidden="true" /></button>
+        onClick={onBack}><HardDrive size={19} aria-hidden="true" />{isAndroidApp && <span className="android-tab-label">On device</span>}</button>
     </nav>
     <aside id={sidebarId} className="telegram-sidebar" hidden={!sidebarOpen}>
       <div className="telegram-sidebar-library">

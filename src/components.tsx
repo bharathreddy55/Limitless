@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Archive, ChevronLeft, ChevronRight, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, ImageOff, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
-import { deviceName, deviceSaveLabel, exportDeviceFile, isNativeApp } from './native-device'
+import { deviceName, deviceSaveLabel, exportDeviceFile, isAndroidApp, isNativeApp } from './native-device'
 import { canPreviewImage, fileKind, folderPaths, formatDate, formatSize, type DisplayFile, type Folder, type LibraryFile, type Theme } from './library'
 
 const fileIcons = { image: FileImage, video: Film, pdf: FileText, sheet: FileSpreadsheet, text: FileText, other: File }
@@ -30,12 +30,12 @@ export function PhotoThumbnail({ file }: { file: LibraryFile }) {
     : <ImageOff size={24} aria-hidden="true" />
 }
 
-export function DeviceFileActions({ content, name, disabled = false }: { content: Blob; name: string; disabled?: boolean }) {
+export function DeviceFileActions({ content, name, disabled = false, openPdf = false }: { content: Blob; name: string; disabled?: boolean; openPdf?: boolean }) {
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
 
-  async function exportFile(action: 'save' | 'share') {
+  async function exportFile(action: 'save' | 'share' | 'open') {
     setWorking(true)
     setMessage('')
     setFailed(false)
@@ -50,6 +50,7 @@ export function DeviceFileActions({ content, name, disabled = false }: { content
   }
 
   return <>
+    {openPdf && <button className="button" disabled={disabled || working} onClick={() => void exportFile('open')}>Open PDF</button>}
     <button className="button primary" disabled={disabled || working} onClick={() => void exportFile('save')}><Download size={17} /> {deviceSaveLabel}</button>
     <button className="button" disabled={disabled || working} onClick={() => void exportFile('share')}>Share</button>
     {(working || message) && <p className={failed ? 'error' : 'file-meta'} role={failed ? 'alert' : 'status'}>{working ? 'Preparing file…' : message}</p>}
@@ -339,7 +340,7 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
         <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} />
       </div>}
       <div id={actionsId} className="dialog-body" hidden={kind === 'image' && !actionsOpen}>
-        {url && kind === 'pdf' && (
+        {url && kind === 'pdf' && !isAndroidApp && (
           <object className="pdf-preview" data={url} type="application/pdf" aria-label={`Preview of ${file.name}`}>
             <p>PDF preview is unavailable in this browser. Use Download to open the file.</p>
           </object>
@@ -370,7 +371,7 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
               <button className="button quiet" onClick={() => setConfirm(true)} disabled={busy}><Trash2 size={17} /> {kind === 'image' ? 'Delete image' : 'Remove'}</button>
               <button className={file.favorite ? 'button is-favorite' : 'button'} onClick={onFavorite}
                 aria-pressed={file.favorite} disabled={busy}><Heart size={17} /> Favorite</button>
-              {isNativeApp ? <DeviceFileActions key={file.id} content={file.content} name={file.name} disabled={busy} />
+              {isNativeApp ? <DeviceFileActions key={file.id} content={file.content} name={file.name} disabled={busy} openPdf={isAndroidApp && kind === 'pdf'} />
                 : url && <a className="button primary" href={url} download={file.name}><Download size={17} /> Download</a>}
             </>
           )}
