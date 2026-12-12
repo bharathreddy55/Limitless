@@ -1072,25 +1072,19 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     </div>
   </header>
 
+  const reconnecting = Boolean(sharedLogin && !sharedEnded)
   if (!connected) return <main className="saved-workspace sign-in-workspace">
     {navigation}
     <div className="sign-in-layout">
-      <div className="sign-in-art">
-        <div className="sign-in-art-caption">
-          <span className="sign-in-art-icon"><Bookmark size={23} aria-hidden="true" /></span>
-          <p>Your Telegram<br className="sign-in-art-break" /> file library.</p>
-          <span>Browse Saved Messages and private subgroups in one library.</span>
-        </div>
-      </div>
-      <section className="sign-in-panel" aria-labelledby="sign-in-title">
+      <section className={`sign-in-panel${reconnecting ? ' sign-in-panel-reconnect' : ''}`} aria-labelledby="sign-in-title">
         <div className="sign-in-heading">
-          <span className="sign-in-service-icon"><Send size={21} aria-hidden="true" /></span>
-          <h1 id="sign-in-title">Sign in to Limitless</h1>
+          <span className="sign-in-service-icon"><Send size={22} aria-hidden="true" /></span>
+          <h1 id="sign-in-title">{reconnecting ? restoring ? 'Opening your albums' : 'Reconnect to Limitless' : 'Sign in to Limitless'}</h1>
         </div>
         {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
         {error && <p className="error banner saved-feedback" role="alert">{error}</p>}
-        {sharedLogin && !sharedEnded ? <div className="saved-auth">
-          {restoring ? <p role="status">Opening your Telegram albums…</p> : <>
+        {reconnecting ? <div className="saved-auth">
+          {restoring ? <div className="sign-in-progress" role="status" aria-label="Reconnecting to Telegram"><span /></div> : <>
             <button className="button primary" onClick={() => setRestoreAttempt(value => value + 1)}>Retry connection</button>
             <button className="button" onClick={() => { onTabLogin?.(null); setSharedEnded(true); setError('') }}>Clear browser sign-in</button>
           </>}
@@ -1148,7 +1142,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           </div>
           <button className="button primary sign-in-submit" disabled={Boolean(busy)}>Request sign-in code <ArrowRight size={18} aria-hidden="true" /></button>
         </form>}
-        <p className="sign-in-note"><LockKeyhole size={16} aria-hidden="true" /> Your Telegram files stay in your account.</p>
+        {!reconnecting && <p className="sign-in-note"><LockKeyhole size={16} aria-hidden="true" /> Your Telegram files stay in your account.</p>}
       </section>
     </div>
   </main>

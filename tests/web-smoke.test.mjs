@@ -20,6 +20,16 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${screen} overflow at ${width}px`)
         }
       }
+      const checkSignInCenter = async (page, title) => {
+        const panel = page.getByRole('region', { name: title, exact: true })
+        await panel.waitFor()
+        assert.ok(await panel.evaluate(element => {
+          const card = element.getBoundingClientRect()
+          const available = element.parentElement.getBoundingClientRect()
+          return Math.abs(card.left + card.width / 2 - innerWidth / 2) < 2 &&
+            Math.abs(card.top + card.height / 2 - (available.top + available.height / 2)) < 2
+        }), `${title} is centered`)
+      }
 
       await t.test('local library and native sign-in reflow', async () => {
         const errors = []
@@ -63,6 +73,8 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         }
 
         const desktop = await open(1280)
+        await desktop.setViewportSize({ width: 2400, height: 1100 })
+        await checkSignInCenter(desktop, 'Sign in to Limitless')
         await checkReflow(desktop, 'Sign-in')
         await desktop.setViewportSize({ width: 320, height: 640 })
         const submit = desktop.getByRole('button', { name: 'Request sign-in code' })
@@ -314,7 +326,10 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
             async sendCode() { window.codeRequests = (window.codeRequests || 0) + 1; return {type:'app', phoneCodeHash:'fixture'} }
             async signIn() { return {id:17} }
             async exportSession() { return 'fixture-session' }
-            async importSession(value) { if (value !== 'fixture-session') throw Error('Wrong session') }
+            async importSession(value) {
+              if (value !== 'fixture-session') throw Error('Wrong session')
+              if (window.holdSessionRestore) await new Promise(resolve => { window.releaseSessionRestore = resolve })
+            }
             async getMe() { return {id:17} }
           async setChatTitle(peer, title) {
             window.archiveTitles ??= {}
@@ -587,8 +602,17 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await first.getByRole('button', { name: 'Refresh', exact: true }).click()
         await albumCard('Trips').waitFor({ state: 'detached' })
         const second = await shared.newPage()
+        await second.addInitScript(() => { window.holdSessionRestore = !sessionStorage.getItem('fixture-restore-checked') })
         await second.setViewportSize({ width: 390, height: 780 })
         await second.goto(origin)
+        await checkSignInCenter(second, 'Opening your albums')
+        assert.equal(await second.getByLabel('Phone number', { exact: true }).count(), 0)
+        await second.waitForFunction(() => typeof window.releaseSessionRestore === 'function')
+        await second.evaluate(() => {
+          sessionStorage.setItem('fixture-restore-checked', 'true')
+          window.holdSessionRestore = false
+          window.releaseSessionRestore()
+        })
         await albums(second).waitFor()
         assert.equal(await second.getByRole('navigation', { name: 'Telegram library' }).count(), 0)
         assert.ok(await second.getByRole('navigation', { name: 'Quick navigation' }).isVisible())
