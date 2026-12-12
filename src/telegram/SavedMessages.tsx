@@ -1165,6 +1165,12 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   ]
   const parent = breadcrumbs[breadcrumbs.length - 1]
   const canGoBack = !showAlbums || Boolean(album) || insideArchive
+  const albumView = Boolean(album || insideArchive || sourcePeer)
+  const albumGrid = showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} photoCounts={photoCounts} showingPhotos={albumPhotos || Boolean(queue)}
+    archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath} childSearch={albumView ? term : ''}
+    onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
+    onFindArchive={(anchor, path, chat) => openArchive(path, chat, anchor)}
+    busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />
   const navigationDisabled = Boolean(busy || queue)
   const sidebarAction = sidebarOpen ? 'Hide sidebar' : 'Show sidebar'
   const currentChat = archiveChat ?? sourcePeer
@@ -1476,11 +1482,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           onClick={() => { setError(''); setConfirmDelete(true) }}>Move to Deleted albums</button>
       </div>
     </section>}
-    {showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} photoCounts={photoCounts} showingPhotos={albumPhotos || Boolean(queue)}
-      archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath}
-      onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
-      onFindArchive={(anchor, path, chat) => openArchive(path, chat, anchor)}
-      busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />}
+    {!albumView && albumGrid}
     {!canGoBack && deletedAlbums.length > 0 && <details className="saved-card">
       <summary>Deleted albums</summary>
       <ul className="saved-subgroup-list">
@@ -1559,20 +1561,18 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       </details>}
     </section>}
 
-    {!browsingAlbums && <>
-    {albumPhotos && <h2 className="saved-photo-heading">Photos</h2>}
-    {client && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} albumLayouts={Boolean(album || archiveChat || sourcePeer)}
+    {client && (!browsingAlbums || albumView) && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} albumLayouts={albumView} showEmptyLayout
       onOpen={openFile} onFavorite={favorite} loadOlderPhotos={offset ? fillPhotoPage : undefined}
       renderThumbnail={file => <SavedThumbnail session={client} file={file} />}
-      renderToolbar={layoutControl => <section className="album-tools-panel" aria-label={coverKey ? 'Album tools' : 'Saved Messages tools'}>
-        <h2><SlidersHorizontal size={17} aria-hidden="true" /> {coverKey ? 'Album tools' : 'Saved Messages tools'}</h2>
+      renderToolbar={layoutControl => <><section className="album-tools-panel" aria-label={albumView ? 'Album tools' : 'Saved Messages tools'}>
+        <h2><SlidersHorizontal size={17} aria-hidden="true" /> {albumView ? 'Album tools' : 'Saved Messages tools'}</h2>
         <div className="saved-tools saved-filters">
           <div className="search saved-search">
             <Search size={19} aria-hidden="true" />
-            <input type="search" placeholder={coverKey ? "Search this album" : "Search Saved Messages"} aria-label={`Search ${sourceName}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
+            <input type="search" placeholder={albumView ? 'Search this album' : 'Search Saved Messages'} aria-label={`Search ${currentAlbum}`} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
             {search && <button className="icon-button" aria-label="Clear loaded-file search" onClick={() => setSearch('')}><X size={17} aria-hidden="true" /></button>}
           </div>
-          <label>Show <select aria-label="Filter by album or favorites" value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
+          <label>Show <select aria-label="Filter by album or favorites" disabled={browsingAlbums} value={filter} onChange={(event) => setFilter(event.currentTarget.value)}>
             <option value="all">All files</option><option value="favorites">Favorites</option>
             {[...paths].map(([id, path]) => <option key={id} value={id}>{path}</option>)}
           </select></label>
@@ -1596,7 +1596,11 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           onMove={(folderId) => organize([...batch], (record) => ({ ...record, folderId }))}
           onFavorite={() => organize([...batch], (record) => ({ ...record, favorite: true }))}
           onTag={(input) => organize([...batch], (record) => ({ ...record, tags: parseTags([...(record.tags ?? []), input].join(',')) }))} />}
-      </section>} />}
+      </section>
+      {albumView && albumGrid}
+      {albumPhotos && <h2 className="saved-photo-heading">Photos</h2>}
+      </>} />}
+    {!browsingAlbums && <>
     {documents.length > 0 && <section className="documents saved-documents">
       {media.length > 0 && <h2>Other files</h2>}
       <FileList files={documents} folders={folders} busy={Boolean(busy)} selection={batch} onOpen={openFile} onFavorite={favorite} />

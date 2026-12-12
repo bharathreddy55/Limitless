@@ -28,7 +28,7 @@ const photoLayouts = [
   { id: 'names', label: 'Names only', pageSize: 0 },
 ] as const
 
-export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderToolbar, busy, flat = false, selection, albumLayouts = false, loadOlderPhotos }: {
+export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderToolbar, busy, flat = false, selection, albumLayouts = false, showEmptyLayout = false, loadOlderPhotos }: {
   files: T[]
   onOpen: (file: T) => void
   onFavorite: (file: T) => void
@@ -38,6 +38,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   flat?: boolean
   selection?: ReadonlySet<string>
   albumLayouts?: boolean
+  showEmptyLayout?: boolean
   loadOlderPhotos?: (through: number) => Promise<number>
 }) {
   const [layout, setLayout] = useState<(typeof photoLayouts)[number]>(photoLayouts[0])
@@ -104,7 +105,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
     </article>
   }
 
-  const layoutPicker = photos.length > 0 && <div ref={layoutControl} className="album-photo-layout"
+  const layoutPicker = albumLayouts && (photos.length > 0 || showEmptyLayout) && <div ref={layoutControl} className="album-photo-layout"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setLayoutOpen(false) }}
       onKeyDown={event => {
         if (event.key === 'Escape' && layoutOpen) { event.stopPropagation(); closeLayout() }

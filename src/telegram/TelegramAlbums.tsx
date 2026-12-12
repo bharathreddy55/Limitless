@@ -7,8 +7,9 @@ import { albumLabel } from './album-title'
 import { albumPhotoSources, formatAlbumPhotos, sumAlbumPhotos, type PhotoCount } from './album-photo-counts'
 import type { ArchivedChat } from './saved-client'
 
-export function TelegramAlbums({ album, folders, albumIds, groups, covers, photoCounts, archived, archiveStatus, archivePath, onFolder, onArchive, onFindArchive, showingPhotos, busy, onAlbum, onChat }: {
+export function TelegramAlbums({ album, folders, albumIds, groups, covers, photoCounts, archived, archiveStatus, archivePath, childSearch, onFolder, onArchive, onFindArchive, showingPhotos, busy, onAlbum, onChat }: {
   archivePath: string[]
+  childSearch: string
   onFolder: (name: string) => void
   archived: ArchivedChat[]
   archiveStatus: string
@@ -132,7 +133,9 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, photo
   cards.sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
 
   const fromTelegram = cards.filter(card => card.fromTelegram).length
-  const filtered = nested || origin === 'All' ? cards : cards.filter(card => origin === 'Created here' ? card.createdHere : card.fromTelegram)
+  const filtered = nested ? cards.filter(card => card.name.toLocaleLowerCase().includes(childSearch))
+    : origin === 'All' ? cards : cards.filter(card => origin === 'Created here' ? card.createdHere : card.fromTelegram)
+  const visibleSubgroups = subgroups.filter(group => group.name.toLocaleLowerCase().includes(childSearch))
   const origins = ['All', 'Created here', 'From Telegram']
   const visibleSources = photoSources.get(albumPathCoverKey(currentPath))
   const libraryPhotos = !archiveStatus ? sumAlbumPhotos(visibleSources, photoCounts) : undefined
@@ -187,17 +190,18 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, photo
       </div>
     </section>}
     {archiveStatus && <p role="status">{archiveStatus}</p>}
-    {!archiveStatus && (finding || (!nested && origin !== 'All')) && filtered.length === 0 && <p role="status">No matching albums.</p>}
-    {!archiveStatus && !finding && (nested || origin === 'All') && !showingPhotos && cards.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
+    {!archiveStatus && (finding || (nested && childSearch && !showingPhotos) || (!nested && origin !== 'All'))
+      && filtered.length === 0 && visibleSubgroups.length === 0 && <p role="status">No matching albums.</p>}
+    {!archiveStatus && !finding && !childSearch && (nested || origin === 'All') && !showingPhotos && cards.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
       <span className="empty-icon"><FolderOpen size={23} aria-hidden="true" /></span>
       <h2>{nested ? 'This album is empty' : 'No Telegram albums yet'}</h2>
       <p>{archivePath.length ? 'Refresh to check for album changes.' : album ? 'Choose Add photos to put the first photos here.' : 'Choose New album to get started.'}</p>
     </div>}
 
-    {album && subgroups.length > 0 && <section aria-labelledby="telegram-subgroups-heading">
+    {album && visibleSubgroups.length > 0 && <section aria-labelledby="telegram-subgroups-heading">
       <h2 id="telegram-subgroups-heading">Subgroups</h2>
       <div className="telegram-subgroup-grid">
-        {subgroups.map((group) => {
+        {visibleSubgroups.map((group) => {
           const key = group.state === 'archived' ? albumChatCoverKey(group.peer.chatId) : undefined
           const cover = key ? covers.get(key) : undefined
           const photos = group.state === 'archived' ? photoCounts.get(group.peer.chatId) : undefined
