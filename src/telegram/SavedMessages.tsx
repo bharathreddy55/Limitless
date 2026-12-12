@@ -1567,7 +1567,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     </section>}
 
     {client && (!browsingAlbums || albumView) && <MediaGallery files={media} busy={Boolean(busy)} selection={batch} albumLayouts={albumView} showEmptyLayout
-      onOpen={openFile} onFavorite={favorite} loadOlderMedia={offset ? fillMediaPage : undefined}
+      onOpen={openFile} onFavorite={favorite} viewKey={JSON.stringify([albumId, sourceId, archiveChat?.chatId, archivePath, search, filter, tagFilter, Boolean(imageBatch)])}
+      loadOlderMedia={offset ? fillMediaPage : undefined} loadOlderFiles={offset ? loadMore : undefined}
       renderThumbnail={file => <SavedThumbnail session={client} file={file} />}
       renderToolbar={layoutControl => <><section className="album-tools-panel" aria-label={albumView ? 'Album tools' : 'Saved Messages tools'}>
         <h2><SlidersHorizontal size={17} aria-hidden="true" /> {albumView ? 'Album tools' : 'Saved Messages tools'}</h2>
@@ -1617,7 +1618,6 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         ? <button className="button" onClick={() => { setSearch(''); setFilter('all'); setTagFilter('') }}>Clear filters</button>
         : <p>{offset ? 'Older messages may contain more files.' : archiveChat ? 'Refresh to check for files added in Telegram.' : albumPhotos ? 'Choose Add photos to upload here.' : 'Choose files above to add the first attachment to this chat.'}</p>}
     </div>}
-    {offset && <button className="button saved-load" disabled={Boolean(busy)} onClick={loadMore}>Load older messages</button>}
     </>}
     {!insideArchive && <div className="saved-management" role="group" aria-label="Workspace settings">
       <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}

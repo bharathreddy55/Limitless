@@ -79,7 +79,7 @@ Open a card to browse its child albums, subgroups, or files. Use **Back** to ret
 
 In Telegram albums, **Album tools** groups search, filters, file selection, and media layout for the open album. **Manage album** holds cover, child album, and deletion controls. Use **Search linked chats** in the sidebar to search across the library.
 
-Open **Layout** to choose **Timeline**, **Large preview**, **3 × 3**, **4 × 4**, **5 × 5**, **6 × 6**, or **Names only**. Photos and videos share the selected layout. Use the page arrows to browse, or click an item to open its preview.
+Open **Layout** to choose **Timeline**, **Large preview**, **3 × 3**, **4 × 4**, **5 × 5**, **6 × 6**, or **Names only**. Photos and videos share the selected layout. Choose **Load more** to add the next batch below the items already shown. Click an item to open its preview.
 
 Use **Move to Deleted albums** inside a Telegram album to remove it and its descendants from the Telegram album browser on this device. Restore them from **Deleted albums** on the Albums home. Telegram keeps the original files and chats.
 
@@ -105,7 +105,7 @@ Album navigation uses your tab’s history. Use browser Back and Forward or Andr
 
 New organization backups include album covers and the Deleted albums list in both JSON exports and encrypted Telegram backups. Limitless can still open version 1 backups. An older build that supports only version 1 requires an earlier export.
 
-Use **Choose files** to stage one or more files for the current Telegram chat. During review, edit each filename, use **Add more files** to extend the batch, or select **Remove** beside a file to leave it out. Select **Send** to upload the files one at a time. Limitless sends each file with the name you entered and keeps its original contents. If an upload stops, retry the current file while the workspace is open. Files already confirmed stay in Telegram. Use **Load older messages** to browse additional pages.
+Use **Choose files** to stage one or more files for the current Telegram chat. During review, edit each filename, use **Add more files** to extend the batch, or select **Remove** beside a file to leave it out. Select **Send** to upload the files one at a time. Limitless sends each file with the name you entered and keeps its original contents. If an upload stops, retry the current file while the workspace is open. Files already confirmed stay in Telegram. Use **Load more** to browse older items in the current chat.
 
 Album and favorite changes are saved in this browser for the connected account. The file stays in its original Telegram chat. To download a file, open it, choose **Download**, then **Save file**. Browser downloads are capped at 100 MiB and previews at 16 MiB. Use **Sign out** in the sidebar to end the Telegram session across open Limitless tabs at the same address in that browser profile.
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Film, Folder, Heart, ImageOff } from 'lucide-react'
+import { Check, ChevronDown, Film, Folder, Heart, ImageOff } from 'lucide-react'
 import { FileBadge, useObjectUrl } from './components'
 import { canPreviewImage, displaySize, fileKind, folderPaths, formatDate, type DisplayFile, type Folder as LibraryFolder, type LibraryFile } from './library'
 
@@ -21,14 +21,14 @@ const groupDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: '
 const mediaLayouts = [
   { id: 'timeline', label: 'Timeline', pageSize: 0 },
   { id: 'single', label: 'Large preview', pageSize: 1 },
-  { id: 'nine', label: '3 × 3 (9 per page)', pageSize: 9 },
-  { id: 'sixteen', label: '4 × 4 (16 per page)', pageSize: 16 },
-  { id: 'twenty-five', label: '5 × 5 (25 per page)', pageSize: 25 },
-  { id: 'thirty-six', label: '6 × 6 (36 per page)', pageSize: 36 },
+  { id: 'nine', label: '3 × 3 (9 at a time)', pageSize: 9 },
+  { id: 'sixteen', label: '4 × 4 (16 at a time)', pageSize: 16 },
+  { id: 'twenty-five', label: '5 × 5 (25 at a time)', pageSize: 25 },
+  { id: 'thirty-six', label: '6 × 6 (36 at a time)', pageSize: 36 },
   { id: 'names', label: 'Names only', pageSize: 0 },
 ] as const
 
-export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderToolbar, busy, flat = false, selection, albumLayouts = false, showEmptyLayout = false, loadOlderMedia }: {
+export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderToolbar, busy, flat = false, selection, albumLayouts = false, showEmptyLayout = false, viewKey, loadOlderMedia, loadOlderFiles }: {
   files: T[]
   onOpen: (file: T) => void
   onFavorite: (file: T) => void
@@ -39,19 +39,21 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   selection?: ReadonlySet<string>
   albumLayouts?: boolean
   showEmptyLayout?: boolean
+  viewKey?: string
   loadOlderMedia?: (through: number) => Promise<number>
+  loadOlderFiles?: () => void
 }) {
   const [layout, setLayout] = useState<(typeof mediaLayouts)[number]>(mediaLayouts[0])
   const [layoutOpen, setLayoutOpen] = useState(false)
   const layoutControl = useRef<HTMLDivElement>(null)
   const layoutButton = useRef<HTMLButtonElement>(null)
   const layoutId = useId()
-  const [page, setPage] = useState(0)
+  const [revealed, setRevealed] = useState<{ viewKey?: string; count: number }>()
   const alternateLayout = albumLayouts && layout.id !== 'timeline'
-  const lastPage = layout.pageSize ? Math.max(0, Math.ceil(files.length / layout.pageSize) - 1) : 0
-  const currentPage = Math.min(page, lastPage)
-  const start = currentPage * layout.pageSize
-  const shownMedia = layout.pageSize ? files.slice(start, start + layout.pageSize) : files
+  const inBatches = alternateLayout && layout.pageSize > 0
+  const limit = revealed && revealed.viewKey === viewKey ? revealed.count : layout.pageSize
+  const shownMedia = inBatches ? files.slice(0, limit) : files
+  const canLoadMore = inBatches ? files.length > shownMedia.length || Boolean(loadOlderMedia) : Boolean(loadOlderFiles)
 
   useEffect(() => {
     if (!layoutOpen) return
@@ -78,11 +80,11 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   const yesterday = new Date(today)
   yesterday.setDate(yesterday.getDate() - 1)
 
-  async function showNextPage() {
-    const nextPage = currentPage + 1
-    const end = (nextPage + 1) * layout.pageSize
+  async function showMore() {
+    if (!inBatches) { loadOlderFiles?.(); return }
+    const end = shownMedia.length + layout.pageSize
     const available = loadOlderMedia && files.length < end ? await loadOlderMedia(end) : files.length
-    if (available > nextPage * layout.pageSize) setPage(nextPage)
+    setRevealed({ viewKey, count: Math.min(end, Math.max(files.length, available)) })
   }
 
   function renderTile(file: T, namesOnly = false) {
@@ -115,7 +117,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
       <div id={layoutId} className="album-photo-options" role="group" aria-label="Media layout" hidden={!layoutOpen}>
         {mediaLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} disabled={busy} onClick={() => {
           setLayout(option)
-          setPage(0)
+          setRevealed(undefined)
           closeLayout()
           if (option.pageSize >= 25 && files.length < option.pageSize) void loadOlderMedia?.(option.pageSize)
         }}>
@@ -132,15 +134,6 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
       <div className={`media-grid album-photo-grid album-photo-${layout.id}`}>
         {shownMedia.map(file => renderTile(file, layout.id === 'names'))}
       </div>
-      {layout.pageSize > 0 && (lastPage > 0 || loadOlderMedia) && <nav className="album-photo-pages" aria-label="Media pages">
-        <button className="icon-button" type="button" aria-label="Previous media page" disabled={busy || currentPage === 0} onClick={() => setPage(currentPage - 1)}>
-          <ChevronLeft size={20} aria-hidden="true" />
-        </button>
-        <span aria-live="polite">Items {start + 1}{shownMedia.length > 1 ? `–${start + shownMedia.length}` : ''} of {files.length}{loadOlderMedia ? ' loaded' : ''}</span>
-        <button className="icon-button" type="button" aria-label="Next media page" disabled={busy || (currentPage >= lastPage && !loadOlderMedia)} onClick={() => void showNextPage()}>
-          <ChevronRight size={20} aria-hidden="true" />
-        </button>
-      </nav>}
     </section>}
     {[...groups].map(([date, group]) => {
       const relative = date === today ? 'Today' : date === yesterday.getTime() ? 'Yesterday' : ''
@@ -154,6 +147,10 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
         </div>
       </section>
     })}
+    </div>}
+    {canLoadMore && <div className="album-load-more">
+      {inBatches && shownMedia.length > 0 && <span role="status">Showing {shownMedia.length} of {files.length} loaded items</span>}
+      <button className="button" type="button" disabled={busy} onClick={() => void showMore()}>Load more</button>
     </div>}
   </>
 }

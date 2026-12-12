@@ -158,8 +158,10 @@ h1, h2, p { margin: 0; }
 .media-tile:hover .tile-favorite, .media-tile:focus-within .tile-favorite, .tile-favorite.is-favorite { opacity: 1; }
 .tile-favorite.is-favorite { color: #ffc4df; }
 
-.album-photo-pages {
-  display: flex; flex-wrap: wrap; align-items: center; gap: .25rem;
+.album-load-more {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .65rem;
+  margin-top: 1rem; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums;
+  overflow-anchor: none;
 }
 .album-photo-layout { justify-self: start; margin-bottom: .5rem; }
 .album-current-layout { color: var(--muted); font-size: .85rem; font-weight: 500; }
@@ -198,7 +200,6 @@ h1, h2, p { margin: 0; }
   position: static; padding: 0; color: var(--text); background: transparent; white-space: normal; overflow-wrap: anywhere; opacity: 1;
 }
 .album-photo-names .tile-favorite { opacity: 1; }
-.album-photo-pages { justify-content: center; margin-top: .5rem; color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) {
   .album-photo-options button { min-height: var(--touch-size); }
 }
