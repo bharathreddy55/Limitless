@@ -238,7 +238,8 @@
   --telegram-menu-surface: color-mix(in srgb, var(--tone) 40%, var(--surface));
   display: grid; grid-template-columns: var(--telegram-rail-width) var(--telegram-menu-width) minmax(0, 1fr);
   grid-template-rows: var(--telegram-header-height) minmax(0, 1fr);
-  width: min(100%, 100rem); height: 100dvh; min-height: 0; padding-bottom: 0; overflow: hidden;
+  width: 100%; height: 100dvh; min-height: 0; margin: 0; overflow: hidden;
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
 }
 .telegram-shell-collapsed { grid-template-columns: var(--telegram-rail-width) 0 minmax(0, 1fr); }
 .telegram-sidebar-header {

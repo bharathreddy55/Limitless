@@ -367,6 +367,17 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         const shortcuts = first.getByRole('navigation', { name: 'Quick navigation' })
         const telegramContent = first.getByRole('region', { name: 'Telegram content' })
         await first.locator('.telegram-album-grid').getByRole('button', { name: 'Trips', exact: true }).waitFor()
+        await first.setViewportSize({ width: 2400, height: 1000 })
+        const checkWorkspaceWidth = async () => {
+          const rail = await shortcuts.boundingBox()
+          const pane = await telegramContent.boundingBox()
+          assert.equal(rail.x, 0)
+          assert.equal(pane.x + pane.width, 2400)
+        }
+        await checkWorkspaceWidth()
+        await first.getByRole('button', { name: 'Hide sidebar' }).click()
+        await checkWorkspaceWidth()
+        await first.getByRole('button', { name: 'Show sidebar' }).click()
         for (const width of [1280, 320]) {
           await first.setViewportSize({ width, height: 420 })
           await telegramContent.evaluate(pane => pane.scrollTo(0, 0))
