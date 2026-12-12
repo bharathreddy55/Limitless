@@ -682,6 +682,19 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await albumSearch.fill('Kotitheerdham Temple')
         await second.getByText('No matching albums.').waitFor()
         await albumSearch.clear()
+        await second.setViewportSize({ width: 2400, height: 1000 })
+        const workspaceSettings = second.getByRole('group', { name: 'Workspace settings' })
+        for (const name of ['Deleted albums', 'Telegram subgroups', 'Organization backup']) {
+          await workspaceSettings.getByText(name, { exact: true }).waitFor()
+        }
+        assert.ok(await workspaceSettings.evaluate(footer => {
+          const pane = footer.parentElement
+          const content = pane.querySelector('.telegram-content-body')
+          const paneBottom = pane.getBoundingClientRect().bottom - parseFloat(getComputedStyle(pane).paddingBottom)
+          const footerBox = footer.getBoundingClientRect()
+          return Math.abs(footerBox.bottom - paneBottom) < 2 && footerBox.top >= content.getBoundingClientRect().bottom
+        }))
+        await second.setViewportSize({ width: 1280, height: 800 })
         await second.getByText('Deleted albums', { exact: true }).click()
         await second.getByRole('button', { name: 'Restore 2026', exact: true }).click()
         await secondCard('2026').locator('img').waitFor()

@@ -7,7 +7,7 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 | Platform | Access |
 | --- | --- |
 | Web | [Open the Limitless web app](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) · Protected Preview for invited testers |
-| Android | [Download Limitless Android Beta 11 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v11/limitless-beta-11.apk) · [Installation and setup](#run-the-android-app) |
+| Android | [Download Limitless Android Beta 12 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v12/limitless-beta-12.apk) · [Installation and setup](#run-the-android-app) |
 | iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
 
 The Android download is a signed beta build for Android 7 or later. The iOS project can be installed from Xcode on a device signed by your Apple team.
@@ -35,7 +35,7 @@ The local development server provides a [Telegram test lab](TELEGRAM_TEST.md) an
 
 ### Run the Android app
 
-Install the APK from the link above. Beta 11 includes the current album tools and layouts, nested albums, photo previews and timelines, linked search, batch downloads, and encrypted organization backup. Use the bottom navigation on a phone to reach **Albums**, **Saved**, **Search**, or **On device**. Android Back closes an open preview or dialog first. Use **Open PDF** to send a PDF to an installed Android viewer.
+Install the APK from the link above. Beta 12 includes the current album tools and layouts, nested albums, photo previews and timelines, linked search, batch downloads, and encrypted organization backup. Use the bottom navigation on a phone to reach **Albums**, **Saved**, **Search**, or **On device**. Android Back closes an open preview or dialog first. Use **Open PDF** to send a PDF to an installed Android viewer.
 
 Use Android Studio with SDK 36 and Java 21. From the project root, run `npm run android:sync`. Build the debug APK from the `android` directory with `.\gradlew.bat :app:assembleDebug` on Windows, or open that directory in Android Studio and build the `app` module. The output is `android/app/build/outputs/apk/debug/app-debug.apk` for `app.limitless.mobile`.
 

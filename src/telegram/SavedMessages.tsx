@@ -1414,6 +1414,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       </div>
     </aside>
     <div ref={contentPane} className="telegram-main" role="region" aria-label="Telegram content" tabIndex={0}>
+    <div className="telegram-content-body">
     {canGoBack && <div className="saved-album-navigation">
       <button className="button saved-album-back" type="button" disabled={navigationDisabled} onClick={parent.open}
         aria-label={`Back to ${parent.key === 'home' ? 'all albums' : parent.name}`}>
@@ -1488,15 +1489,6 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       </div>
     </section>}
     {!albumView && albumGrid}
-    {!canGoBack && deletedAlbums.length > 0 && <details className="saved-card">
-      <summary>Deleted albums</summary>
-      <ul className="saved-subgroup-list">
-        {deletedAlbums.map(item => <li key={item.key}><span>{item.label}</span>
-          <button className="button" type="button" disabled={navigationDisabled}
-            aria-label={`Restore ${item.label}`} onClick={() => void updateDeletedAlbum(item, false)}>Restore</button>
-        </li>)}
-      </ul>
-    </details>}
     {!showAlbums && !archiveChat && archivedByAlbum.size > 0 && <div className="saved-tools saved-source">
       <label htmlFor="telegram-chat">Telegram chat</label>
       <select id="telegram-chat" value={sourceId} disabled={Boolean(busy) || Boolean(queue)} onChange={(event) => changeSource(event.currentTarget.value)}>
@@ -1619,7 +1611,17 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         : <p>{offset ? 'Older messages may contain more files.' : archiveChat ? 'Refresh to check for files added in Telegram.' : albumPhotos ? 'Choose Add photos to upload here.' : 'Choose files above to add the first attachment to this chat.'}</p>}
     </div>}
     </>}
+    </div>
     {!insideArchive && <div className="saved-management" role="group" aria-label="Workspace settings">
+      {!canGoBack && deletedAlbums.length > 0 && <details className="saved-card saved-deleted-albums">
+        <summary>Deleted albums</summary>
+        <ul className="saved-subgroup-list">
+          {deletedAlbums.map(item => <li key={item.key}><span>{item.label}</span>
+            <button className="button" type="button" disabled={navigationDisabled}
+              aria-label={`Restore ${item.label}`} onClick={() => void updateDeletedAlbum(item, false)}>Restore</button>
+          </li>)}
+        </ul>
+      </details>}
       <SubgroupSettings folders={folders} preferredAlbumId={showAlbums ? album?.id : undefined}
         groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
       <IndexBackup {...organizationBackup.controls} busy={Boolean(busy)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} />

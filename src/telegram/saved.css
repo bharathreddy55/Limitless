@@ -75,7 +75,11 @@
 .saved-transfer-title > div { min-width: 0; }
 .saved-transfer-title p { overflow-wrap: anywhere; }
 .saved-transfer-icon { background: var(--surface); width: 2.8rem; height: 2.8rem; }
-.saved-management { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .75rem; margin-bottom: 1.4rem; }
+.saved-management {
+  flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .75rem;
+  margin-block-start: auto; padding-block-start: 1.25rem;
+}
+.saved-deleted-albums { grid-column: 1 / -1; }
 .saved-management .saved-card { margin: 0; padding: 0 .9rem; min-width: 0; }
 .saved-management .saved-card[open] { padding-bottom: .9rem; }
 .saved-management .saved-card > summary { min-height: 2.75rem; padding-block: .72rem; color: var(--text); }
@@ -244,9 +248,10 @@
   .telegram-shell:not(.telegram-shell-collapsed) .telegram-shortcuts { grid-row: 1 / -1; }
 }
 .telegram-main {
-  grid-column: 3; grid-row: 1 / -1; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
+  grid-column: 3; grid-row: 1 / -1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
   padding: 1.3rem clamp(.85rem, 2vw, 1.75rem) calc(3rem + env(safe-area-inset-bottom)); isolation: isolate;
 }
+.telegram-content-body { flex: none; min-width: 0; }
 .telegram-main:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .telegram-home-heading { margin-bottom: 1rem; }
 .telegram-library .telegram-home-heading h1 { font-size: clamp(1.65rem, 3vw, 2.2rem); margin-top: .22rem; }
