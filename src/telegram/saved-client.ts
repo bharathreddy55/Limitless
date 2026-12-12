@@ -187,7 +187,7 @@ export async function createSavedSession() {
     return message ? savedFile(file.accountId, message, file.source) : undefined
   }
 
-  async function sendDocument(file: File, id: UploadId, source: TelegramChatAddress | null, signal: AbortSignal,
+  async function sendDocument(file: File, id: UploadId, source: FileSource, signal: AbortSignal,
     { input = file, progressCallback, caption }: { input?: File | tl.RawInputFileBig; progressCallback?: UploadProgress; caption?: string } = {}) {
     const peer = await inputPeer(source)
     signal.throwIfAborted()
@@ -394,7 +394,7 @@ export async function createSavedSession() {
       return missing
     },
 
-    createUpload(file: File, id: UploadId, source: TelegramChatAddress | null): StagedUpload {
+    createUpload(file: File, id: UploadId, source: FileSource): StagedUpload {
       const account = connection.accountId
       const parts = canResumeUpload(file) ? createUploadParts(client, file, () => {
         const { low, high } = newUploadId()

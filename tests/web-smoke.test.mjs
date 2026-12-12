@@ -296,6 +296,11 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
             }
             async resolvePeer(id) { if (id === -1000000000038) return {_:'inputPeerChannel',channelId:38}; throw Error('Unknown chat') }
             async getHistory(peer) { window.openedChat = peer.chatId ?? peer.channelId; return [] }
+            async sendMedia(peer) {
+              window.uploadDestinations ??= []
+              window.uploadDestinations.push(peer === 'self' ? peer : peer.chatId ?? peer.channelId)
+              throw Error('Fixture upload stopped before confirmation')
+            }
             async notifyLoggedOut() {}
             async destroy() {}
           }`,
@@ -457,6 +462,15 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.ok(await albumTools.getByRole('button', { name: 'Select files', exact: true }).isDisabled())
         assert.equal(await albumTools.getByRole('button', { name: 'Search linked chats', exact: true }).count(), 0)
         assert.ok(await first.getByRole('region', { name: 'Manage album', exact: true }).getByRole('button', { name: 'Move to Deleted albums', exact: true }).isVisible())
+        const photoUpload = { name: 'holiday.png', mimeType: 'image/png', buffer: Buffer.from('fixture') }
+        const manageAlbum = first.getByRole('region', { name: 'Manage album', exact: true })
+        await manageAlbum.getByRole('button', { name: 'Add photos', exact: true }).waitFor()
+        await manageAlbum.getByLabel('Photos to add').setInputFiles(photoUpload)
+        const importedUpload = first.getByRole('region', { name: 'Upload to Kotitheerdham Temple' })
+        await importedUpload.getByRole('button', { name: 'Send to Kotitheerdham Temple', exact: true }).click()
+        await importedUpload.getByRole('button', { name: 'Retry same transfer', exact: true }).waitFor()
+        assert.deepEqual(await first.evaluate(() => window.uploadDestinations), [37])
+        await importedUpload.getByRole('button', { name: 'Dismiss', exact: true }).click()
         assert.ok(await first.getByRole('group', { name: 'Workspace actions' }).getByText('Account', { exact: true }).isVisible())
         await addCover(1024, 384)
         await goBack('November')
@@ -474,6 +488,11 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await parentSearch.fill('november')
         await albumCard('November').waitFor()
         await parentSearch.clear()
+        await manageAlbum.getByLabel('Photos to add').setInputFiles(photoUpload)
+        const parentUpload = first.getByRole('region', { name: 'Upload to 2026', exact: true })
+        await parentUpload.getByRole('button', { name: 'Send to 2026', exact: true }).waitFor()
+        await parentUpload.getByText('Sending sets up a private Telegram chat in Archived Chats for this album if needed.').waitFor()
+        await parentUpload.getByRole('button', { name: 'Dismiss', exact: true }).click()
         await goBack('all albums')
         await first.getByRole('searchbox', { name: 'Find albums' }).fill('prasanna')
         assert.equal(await albumCard('Prasanna').getByText('Nandu').count(), 1)

@@ -6,7 +6,7 @@ import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, type Folder, type Theme } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, clearImageCopy, createTelegramAlbum, addTelegramSubgroup, editFolder, editTelegramSubgroup, ensureTelegramAlbumPath, finishImageMove, moveAlbumPath, readImageCopy, rememberImageCopy, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
-  updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramChatAddress, type TelegramMetadata, type TelegramSubgroup } from '../storage'
+  updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
@@ -38,7 +38,7 @@ type Job = {
   transfer?: StagedUpload
   state: 'ready' | 'sending' | 'paused' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
 }
-type UploadQueue = { jobs: Job[]; index: number; progress: number; source: TelegramChatAddress | null; photoAlbumId?: string }
+type UploadQueue = { jobs: Job[]; index: number; progress: number; source: Parameters<SavedSession['createUpload']>[2]; photoAlbumPath?: string[] }
 
 const pausedUpload = new DOMException('Upload paused', 'AbortError')
 const uploadStateLabel: Record<Job['state'], string> = {
@@ -195,7 +195,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const source = groups.find((group) => group.id === sourceId && group.state === 'archived')
   const album = folders.find((folder) => folder.id === albumId)
   const albumPhotos = source?.purpose === 'album-photos'
-  const sourceName = archiveChat ? telegramAlbumPath(archiveChat.title).at(-1)! : albumPhotos || queue?.photoAlbumId ? album?.name ?? 'Album photos' : source?.name ?? 'Saved Messages'
+  const sourceName = queue?.photoAlbumPath?.at(-1) ?? (archiveChat ? telegramAlbumPath(archiveChat.title).at(-1)!
+    : albumPhotos ? album?.name ?? 'Album photos' : source?.name ?? 'Saved Messages')
   const sourcePeer = source?.state === 'archived' ? source.peer : null
   const sourceDescription = source?.state === 'archived' ? chatDisplayTitle(source.title) : 'your Telegram account'
   const defaultFolderId = source?.albumId ?? null
@@ -766,21 +767,21 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     })
   }
 
-  function stageFiles(selectedFiles: FileList | null, photoAlbumId?: string) {
+  function stageFiles(selectedFiles: FileList | null, photoAlbumPath?: string[]) {
     if (!selectedFiles?.length || !session.current || pending.current || (queue && job?.state !== 'ready')) return
     setError('')
     setNotice('')
     const files = Array.from(selectedFiles).filter((file) => file.size > 0 &&
-      (!photoAlbumId || photoMime(file.name, file.type)))
+      (!photoAlbumPath || photoMime(file.name, file.type)))
     if (files.length !== selectedFiles.length) {
-      if (photoAlbumId) setError(files.length || queue ? 'Empty files and files that aren’t photos were skipped.' : 'Choose a photo that contains data.')
+      if (photoAlbumPath) setError(files.length || queue ? 'Empty files and files that aren’t photos were skipped.' : 'Choose a photo that contains data.')
       else setError(files.length || queue ? 'Empty files were excluded. Review the files before sending.' : 'Choose a file that contains data.')
     }
     if (files.length) {
       const jobs = files.map((file): Job => ({ id: newUploadId(), file, name: file.name, state: 'ready' }))
       setQueue((current) => current
         ? { ...current, jobs: [...current.jobs, ...jobs] }
-        : { jobs, index: 0, progress: 0, source: sourcePeer, photoAlbumId })
+        : { jobs, index: 0, progress: 0, source: archiveChat ?? sourcePeer, photoAlbumPath })
     }
   }
 
@@ -814,12 +815,15 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       let changedChatId: number | undefined
       try {
         let target = queue.source
-        if (queue.photoAlbumId && !target) {
+        if (queue.photoAlbumPath && !target) {
           setBusy('Preparing the album’s Telegram chat…')
-          const folder = folders.find((item) => item.id === queue.photoAlbumId)
-          if (!folder) throw new TelegramError('This album is unavailable.')
-          const photos = await setUpAlbumPhotos(client, folder.id, folderSegments(folders).get(folder.id) ?? [folder.name])
-            .finally(() => readTelegramSubgroups(client.accountId).then(setGroups))
+          const folder = await ensureTelegramAlbumPath(client.accountId, queue.photoAlbumPath)
+          const photos = await setUpAlbumPhotos(client, folder.id, queue.photoAlbumPath)
+            .finally(() => refreshOrganization(client.accountId))
+          if (insideArchive || albumId !== folder.id) {
+            navigateAlbum(folder.id)
+            recordAlbumRoute(client.accountId, { kind: 'albums', albumId: folder.id })
+          }
           await refresh(client, photos.peer)
           setSourceId(photos.id)
           target = photos.peer
@@ -1466,11 +1470,11 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           if (file) changeCover(coverKey, file)
         }} />
         {cover && <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => changeCover(coverKey)}>Remove cover</button>}
-        {showAlbums && !insideArchive && album && <>
+        {editablePath.length > 0 && <>
           <button className="button primary saved-add-photos" type="button" disabled={Boolean(busy) || Boolean(queue)}
             onClick={() => photoPicker.current?.click()}><ImagePlus size={18} aria-hidden="true" /> Add photos</button>
           <input ref={photoPicker} type="file" accept="image/*" aria-label="Photos to add" multiple hidden onChange={(event) => {
-            stageFiles(event.currentTarget.files, album.id)
+            stageFiles(event.currentTarget.files, editablePath)
             event.currentTarget.value = ''
           }} />
         </>}
@@ -1504,21 +1508,21 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         })}
       </select>
     </div>}
-    {!archiveChat && (!showAlbums || job) && <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
+    {(job || (!archiveChat && !showAlbums)) && <section className="saved-card saved-transfer" aria-label={`Upload to ${sourceName}`}>
       <div className="saved-transfer-title">
         <span className="saved-transfer-icon"><FileUp size={21} aria-hidden="true" /></span>
         <div>
           <h2>{job?.state === 'ready' ? 'Review upload' : job?.name ?? 'Send files'}</h2>
           <p>{job ? formatSize(job.file.size) + (job.state === 'sending' && queue?.progress === 100 ? ' · Waiting for Telegram to confirm' : '')
             : `Choose files to send to ${sourceName}.`}</p>
-          {job?.state === 'ready' && queue?.photoAlbumId && !queue.source &&
+          {job?.state === 'ready' && queue?.photoAlbumPath && !queue.source &&
             <p>Sending sets up a private Telegram chat in Archived Chats for this album if needed.</p>}
           {possibleDuplicate && <p role="status">{multipleUploads
             ? 'Possible duplicates. Some files share a name and size with another selected file or a loaded file in this chat.'
             : 'Possible duplicate. A loaded file in this chat has the same name and size.'}</p>}
         </div>
       </div>
-      {!queue?.photoAlbumId && <input ref={picker} type="file" multiple hidden onChange={(event) => {
+      {!queue?.photoAlbumPath && <input ref={picker} type="file" multiple hidden onChange={(event) => {
         stageFiles(event.currentTarget.files)
         event.currentTarget.value = ''
       }} />}
@@ -1535,7 +1539,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
             {multipleUploads ? `Send ${queue.jobs.length} files${possibleDuplicate ? ' anyway' : ''} to` : possibleDuplicate ? 'Send anyway to' : 'Send to'} {sourceName}
           </button>}
           {job.state === 'ready' && <button className="button" disabled={Boolean(busy)}
-            onClick={() => (queue.photoAlbumId ? photoPicker : picker).current?.click()}>{queue.photoAlbumId ? 'Add more photos' : 'Add more files'}</button>}
+            onClick={() => (queue.photoAlbumPath ? photoPicker : picker).current?.click()}>{queue.photoAlbumPath ? 'Add more photos' : 'Add more files'}</button>}
           {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
             {uploaded ? 'Resume upload' : 'Retry same transfer'}
           </button>}
