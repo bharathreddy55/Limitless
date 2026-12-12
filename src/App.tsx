@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent } from 'react'
 import { Album, ArrowLeft, ChevronDown, Files, HardDrive, Heart, Image, Images, Infinity, Plus, Search, Send, Settings as SettingsIcon, Upload, X } from 'lucide-react'
-import { AlbumChangeDialog, DeleteImagesDialog, FileDetails, FolderForm, ImageSelectionActions, Settings } from './components'
+import { AlbumChangeDialog, DeleteImagesDialog, FileDetails, FolderForm, ImageSelectionActions, Settings, usePhotoRotations } from './components'
 import { AlbumGrid, FileList, MediaGallery } from './Gallery'
 import { WorkspaceBoundary } from './telegram/WorkspaceBoundary'
 import { LocalImageZip } from './LocalImageZip'
@@ -30,6 +30,7 @@ const fileNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity:
 const countLabel = (count: number, label: string) => `${count} ${label}${count === 1 ? '' : 's'}`
 
 export function App() {
+  const { rotations, rotate } = usePhotoRotations()
   const [library, setLibrary] = useState<Library | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [destination, setDestination] = useState<Destination>('gallery')
@@ -414,6 +415,7 @@ export function App() {
       {dialog?.kind === 'settings' && <Settings theme={theme} onTheme={changeTheme} onClose={closeDialog} busy={busy} error={error} />}
       {activeFile && <FileDetails key={activeFile.id} file={activeFile} folders={folders} busy={busy} error={error} onClose={closeDialog}
         photos={photos} onOpenPhoto={openFile}
+        rotation={rotations.get(activeFile.id) ?? 0} onRotate={() => rotate(activeFile.id)}
         onMove={(folderId) => updateFile({ ...activeFile, folderId })} onRemove={() => deleteFile(activeFile)}
         onFavorite={() => favorite(activeFile)} onPrevious={previous && (() => openFile(previous))} onNext={next && (() => openFile(next))} />}
       {imagesToDelete && <DeleteImagesDialog names={imagesToDelete.map(file => file.name)} busy={busy} error={error} onConfirm={deleteLocalImages}

@@ -82,7 +82,7 @@ function DownloadVerification({ content }: { content: Blob }) {
 }
 
 export function SavedDetails({ file, session, folders, sourceName, onMove, onTags, onFavorite, onDelete, onClose, onPrevious, onNext,
-  photos, onOpenPhoto, onLoadOlderPhotos, navigationMessage, organizing, organizeError }: {
+  photos, onOpenPhoto, onLoadOlderPhotos, rotation, onRotate, navigationMessage, organizing, organizeError }: {
   file: SavedFile & { tags?: string[] }
   session: SavedSession
   folders: Folder[]
@@ -97,6 +97,8 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   photos: SavedFile[]
   onOpenPhoto: (photo: SavedFile) => void
   onLoadOlderPhotos?: () => void
+  rotation: number
+  onRotate: () => void
   navigationMessage?: string
   organizing: boolean
   organizeError: string
@@ -191,10 +193,10 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
 
   return <Modal title={file.name} onClose={onClose} wide media={image || (preview && kind === 'video')}
     onKeyDown={image && !navigationDisabled ? event => handlePreviewArrows(event, onPrevious, onNext) : undefined}
-    photoActions={image ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
+    photoActions={image ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open), onRotate } : undefined}>
     {image && <div className="photo-viewer">
       <div className="media-stage photo-stage">
-        <PhotoFrame src={photoUrl} name={file.name} onError={() => {
+        <PhotoFrame src={photoUrl} name={file.name} rotation={rotation} onError={() => {
           if (photo?.original) {
             setPhoto(undefined)
             setPhotoRequest(request => ({ ...request, thumbnailOnly: true }))

@@ -110,10 +110,17 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await photo.getByRole('img', { name: 'Dolomites.jpg', exact: true }).waitFor()
         await desktop.setViewportSize({ width: 360, height: 400 })
         await photo.locator('.photo-frame img.photo-ready').waitFor()
+        const rotatePhoto = photo.getByRole('button', { name: 'Rotate clockwise 90 degrees', exact: true })
+        for (let turns = 1; turns <= 5; turns++) {
+          await rotatePhoto.click()
+          assert.equal(await photo.getByRole('img', { name: 'Dolomites.jpg', exact: true }).getAttribute('data-rotation'), String(turns % 4))
+        }
         assert.ok(await photo.evaluate(dialog => {
           const image = dialog.querySelector('.photo-frame img')
           const timeline = dialog.querySelector('.photo-timeline')
-          return getComputedStyle(image).objectFit === 'contain' &&
+          const style = getComputedStyle(image)
+          const rotation = new DOMMatrixReadOnly(style.transform)
+          return style.objectFit === 'contain' && Math.abs(rotation.a) < .01 && Math.abs(rotation.b - 1) < .01 &&
             image.getBoundingClientRect().bottom <= timeline.getBoundingClientRect().top + 1 &&
             timeline.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom
         }))
@@ -123,8 +130,10 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await photoTimeline.getByRole('button', { name: 'View Lakeside boats.jpg' }).click()
         const nextPhoto = desktop.getByRole('dialog', { name: 'Lakeside boats.jpg', exact: true })
         await nextPhoto.getByRole('img', { name: 'Lakeside boats.jpg', exact: true }).waitFor()
+        assert.equal(await nextPhoto.getByRole('img', { name: 'Lakeside boats.jpg', exact: true }).getAttribute('data-rotation'), '0')
         await desktop.keyboard.press('ArrowLeft')
         await photo.getByRole('img', { name: 'Dolomites.jpg', exact: true }).waitFor()
+        assert.equal(await photo.getByRole('img', { name: 'Dolomites.jpg', exact: true }).getAttribute('data-rotation'), '1')
         const photoActions = photo.getByRole('button', { name: 'Photo actions', exact: true })
         assert.equal(await photoActions.getAttribute('aria-expanded'), 'false')
         assert.equal(await photo.getByRole('link', { name: 'Download', exact: true }).count(), 0)

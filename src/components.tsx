@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Archive, ChevronLeft, ChevronRight, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, ImageOff, Moon, Sun, Monitor, Trash2, X } from 'lucide-react'
+import { Archive, ChevronLeft, ChevronRight, Download, Ellipsis, File, FileImage, FileSpreadsheet, FileText, Film, FolderInput, Heart, ImageOff, Moon, RotateCw, Sun, Monitor, Trash2, X } from 'lucide-react'
 import { deviceName, deviceSaveLabel, exportDeviceFile, isAndroidApp, isNativeApp } from './native-device'
 import { canPreviewImage, fileKind, folderPaths, formatDate, formatSize, type DisplayFile, type Folder, type LibraryFile, type Theme } from './library'
 
@@ -63,7 +63,7 @@ export function Modal({ title, children, onClose, wide = false, media = false, p
   onClose: () => void
   wide?: boolean
   media?: boolean
-  photoActions?: { panelId: string; open: boolean; onToggle: () => void }
+  photoActions?: { panelId: string; open: boolean; onToggle: () => void; onRotate: () => void }
   onKeyDown?: (event: KeyboardEvent<HTMLDialogElement>) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -80,6 +80,9 @@ export function Modal({ title, children, onClose, wide = false, media = false, p
       onCancel={(event) => { event.preventDefault(); onClose() }}>
       <header className="dialog-header">
         <h2 id={titleId} className={photoActions ? 'sr-only' : undefined}>{title}</h2>
+        {photoActions && <button className="icon-button" type="button" aria-label="Rotate clockwise 90 degrees" title="Rotate clockwise 90 degrees" onClick={photoActions.onRotate}>
+          <RotateCw size={19} aria-hidden="true" />
+        </button>}
         {photoActions && <button className="icon-button" type="button" aria-label="Photo actions" title="Photo actions"
           aria-expanded={photoActions.open} aria-controls={photoActions.panelId} onClick={photoActions.onToggle}>
           <Ellipsis size={22} aria-hidden="true" />
@@ -238,9 +241,18 @@ export function handlePreviewArrows(event: KeyboardEvent<HTMLDialogElement>, onP
   }
 }
 
-export function PhotoFrame({ src, name, onError, children }: {
+export function usePhotoRotations() {
+  const [rotations, setRotations] = useState<ReadonlyMap<string, number>>(new Map())
+  function rotate(id: string) {
+    setRotations(current => new Map(current).set(id, ((current.get(id) ?? 0) + 1) % 4))
+  }
+  return { rotations, rotate }
+}
+
+export function PhotoFrame({ src, name, rotation, onError, children }: {
   src?: string
   name: string
+  rotation: number
   onError: () => void
   children?: ReactNode
 }) {
@@ -248,8 +260,10 @@ export function PhotoFrame({ src, name, onError, children }: {
   const ready = Boolean(src && loadedSrc === src)
   return <div className="photo-frame" aria-busy={!ready && !children}>
     {!ready && !children && <span className="photo-placeholder" aria-hidden="true" />}
-    {src && <img className={ready ? 'photo-ready' : undefined} src={src} alt={name}
-      onLoad={() => setLoadedSrc(src)} onError={onError} />}
+    {src && <div className="photo-frame-viewport">
+      <img className={ready ? 'photo-ready' : undefined} src={src} alt={name} data-rotation={rotation}
+        onLoad={() => setLoadedSrc(src)} onError={onError} />
+    </div>}
     {children}
   </div>
 }
@@ -292,7 +306,7 @@ export function PhotoTimeline<T extends DisplayFile>({ photos, activeId, onOpen,
   </section>
 }
 
-export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavorite, onPrevious, onNext, photos, onOpenPhoto, busy, error }: {
+export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavorite, onPrevious, onNext, photos, onOpenPhoto, rotation, onRotate, busy, error }: {
   file: LibraryFile
   folders: Folder[]
   onMove: (folderId: string | null) => void
@@ -303,6 +317,8 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
   onNext?: () => void
   photos: LibraryFile[]
   onOpenPhoto: (photo: LibraryFile) => void
+  rotation: number
+  onRotate: () => void
   busy: boolean
   error: string
 }) {
@@ -322,10 +338,10 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
 
   return (
     <Modal title={file.name} onClose={onClose} wide media={media} onKeyDown={browse}
-      photoActions={kind === 'image' ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
+      photoActions={kind === 'image' ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open), onRotate } : undefined}>
       {kind === 'image' && <div className="photo-viewer">
         <div className="media-stage photo-stage">
-          <PhotoFrame src={canShowImage && !mediaFailed ? url : undefined} name={file.name} onError={() => setMediaFailed(true)}>
+          <PhotoFrame src={canShowImage && !mediaFailed ? url : undefined} name={file.name} rotation={rotation} onError={() => setMediaFailed(true)}>
             {(mediaFailed || !canShowImage) && <p>Preview unavailable. Download this file to open it.</p>}
           </PhotoFrame>
           <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} photo />

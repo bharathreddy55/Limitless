@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
 import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, HardDrive, ImagePlus, Images, Infinity, LockKeyhole, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, SlidersHorizontal, X } from 'lucide-react'
-import { AlbumChangeDialog, DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
+import { AlbumChangeDialog, DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal, usePhotoRotations } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, importDeviceSetup, isAndroidApp, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, type Folder, type Theme } from '../library'
@@ -153,6 +153,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const [queue, setQueue] = useState<UploadQueue>()
   const [selection, setSelection] = useState<string>()
   const [photoNavigationMessage, setPhotoNavigationMessage] = useState('')
+  const { rotations, rotate } = usePhotoRotations()
   const [linkedSearch, setLinkedSearch] = useState(false)
   const [linkedSelection, setLinkedSelection] = useState<{ file: SavedFile; chat: Pick<LinkedSearchMatch['chat'], 'title' | 'albumId'> }>()
   const [discoveredChats, setArchivedChats] = useState<ArchivedChat[]>([])
@@ -1658,6 +1659,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     {selected && client && <SavedDetails key={selected.id} file={selected} folders={folders} session={client} sourceName={linkedSelection?.chat.title ?? sourceName}
       organizing={Boolean(busy)} organizeError={error} navigationMessage={photoNavigationMessage}
       photos={photos} onOpenPhoto={openFile}
+      rotation={rotations.get(selected.id) ?? 0} onRotate={() => rotate(selected.id)}
       onLoadOlderPhotos={photoIndex >= 0 && offset ? () => void fillMediaPage(photos.length + 24, true) : undefined}
       onClose={() => { photoPageRequest.current?.abort(); setPhotoNavigationMessage(''); setSelection(undefined); setLinkedSelection(undefined); setError('') }}
       onPrevious={previousPhoto ? () => openFile(previousPhoto) : undefined}
