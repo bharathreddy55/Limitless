@@ -8,6 +8,7 @@ import { readTelegramConfig } from '../server/telegram-config.mjs'
 
 const preview = 'https://limitless-test.vercel.app'
 const alias = 'https://limitless-branch-test.vercel.app'
+const production = 'https://limitless-tan.vercel.app'
 const syntheticHash = 'a'.repeat(32)
 const buildConfig = readTelegramConfig(loadEnv('production', process.cwd(), 'LIMITLESS_TELEGRAM_'))
 
@@ -15,7 +16,7 @@ function request(host = preview, options) {
   return endpoint.fetch(new Request(host + '/__limitless/telegram-config', options))
 }
 
-test('the deployed configuration endpoint only serves eligible Preview requests', async () => {
+test('the deployed configuration endpoint only serves eligible Preview and Production requests', async () => {
   Object.assign(process.env, {
     VERCEL_ENV: 'preview',
     VERCEL_URL: new URL(preview).host,
@@ -34,10 +35,17 @@ test('the deployed configuration endpoint only serves eligible Preview requests'
   assert.equal(request(preview, { headers: { Origin: 'https://other.example' } }).status, 403)
   assert.equal(request(preview, { headers: { 'Sec-Fetch-Site': 'cross-site' } }).status, 403)
   assert.equal(request(preview, { method: 'POST' }).status, 405)
+  assert.equal(request(production).status, 404)
   process.env.VERCEL_ENV = 'production'
   assert.equal(request().status, 404)
-  process.env.VERCEL_ENV = 'preview'
+  assert.equal(request(production, { headers: { 'Sec-Fetch-Site': 'cross-site' } }).status, 403)
+  const live = request(production, { headers: { Origin: production, 'Sec-Fetch-Site': 'same-origin' } })
+  assert.equal(live.status, 200)
+  assert.equal(live.headers.get('Cache-Control'), 'private, no-store')
+  assert.deepEqual(await live.json(), { apiId: 1, apiHash: syntheticHash })
   delete process.env.LIMITLESS_TELEGRAM_API_HASH
+  assert.equal(request(production).status, 503)
+  process.env.VERCEL_ENV = 'preview'
   assert.equal(request().status, 503)
 })
 

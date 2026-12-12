@@ -6,9 +6,10 @@ export default {
   fetch(request) {
     const url = new URL(request.url)
     const { VERCEL_ENV, VERCEL_URL, VERCEL_BRANCH_URL } = process.env
-    // The generated preview URLs are behind project-level Vercel Authentication.
-    if (VERCEL_ENV !== 'preview' || url.protocol !== 'https:' || !url.host.endsWith('.vercel.app')
-      || (url.host !== VERCEL_URL && url.host !== VERCEL_BRANCH_URL)) {
+    // Vercel Authentication must cover both the production domain and previews.
+    const production = VERCEL_ENV === 'production' && url.host === 'limitless-tan.vercel.app'
+    const preview = VERCEL_ENV === 'preview' && (url.host === VERCEL_URL || url.host === VERCEL_BRANCH_URL)
+    if (url.protocol !== 'https:' || !url.host.endsWith('.vercel.app') || (!production && !preview)) {
       return new Response(null, { status: 404, headers: cachePolicy })
     }
 

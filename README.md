@@ -6,7 +6,7 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 
 | Platform | Access |
 | --- | --- |
-| Web | [Open the Limitless web app](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) · Protected Preview for invited testers |
+| Web | [Open Limitless Production](https://limitless-tan.vercel.app/) · Vercel access required |
 | Android | [Download Limitless Android Beta 13 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v13/limitless-beta-13.apk) · [Installation and setup](#run-the-android-app) |
 | iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
 
@@ -16,7 +16,7 @@ The Android download is a signed beta build for Android 7 or later. The iOS proj
 
 The local file manager includes a date-grouped photo and video gallery, albums, a file list, favorites, search, multi-file import, previews, and downloads. Files and appearance preferences are saved in IndexedDB for the browser profile and address you use.
 
-Sign in once and open the same Limitless address in another tab or window in that browser profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open, including when the browser blocks shared workers but allows tab messaging. Signing out in one tab signs out the others. Incognito windows and different site addresses have separate sign-ins. Use the stable branch Preview address across windows.
+Sign in once and open the same Limitless address in another tab or window in that browser profile. Your albums open automatically. Tabs share sign-in in memory while Limitless is open, including when the browser blocks shared workers but allows tab messaging. Signing out in one tab signs out the others. Incognito windows and different site addresses have separate sign-ins.
 
 See how to [browse Telegram albums](#browse-telegram-albums), including nested navigation, origin filters, and custom covers.
 
@@ -151,11 +151,17 @@ On the other device, sign in to the same Telegram account, choose **Load latest 
 
 New libraries include [sample photos](public/demo/CREDITS.md).
 
+### Protected web production
+
+Deploy `main` to Vercel Production at [Limitless Production](https://limitless-tan.vercel.app/). Keep Vercel Authentication set to **All Deployments** and set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` as sensitive Production variables. The browser receives Telegram app configuration through the protected sign-in endpoint on the production address. Confirm that a fresh browser has to authenticate with Vercel before it can access either the homepage or the configuration endpoint. [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
+
+Moving from Preview to Production changes the site address. Export an **Organization backup** from Preview, then sign in to the same Telegram account on Production and restore it to bring over browser-stored organization data. The Telegram files stay in your account.
+
 ### Private web beta
 
 Publish the beta from a preview branch in the Limitless Vercel project with **Vercel Authentication** enabled. When ready for invited testers, share the protected preview using a Vercel shareable link. Keep the link private. [Vercel shareable links](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/sharable-links)
 
-Set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` as sensitive Preview variables, scoped to the beta branch, and redeploy after changing them. Enable Vercel's system environment variables so the sign-in configuration endpoint can verify that it is running on a generated HTTPS preview hostname. The endpoint denies production and custom domains and prevents caching. An invited browser receives the Telegram application configuration at sign-in and connects directly to Telegram for verification and file transfers.
+Set `LIMITLESS_TELEGRAM_API_ID` and `LIMITLESS_TELEGRAM_API_HASH` as sensitive Preview variables, scoped to the beta branch, and redeploy after changing them. Enable Vercel's system environment variables so the sign-in configuration endpoint can verify generated HTTPS Preview addresses. Responses containing Telegram app configuration use a no-store cache policy.
 
 Browser organization is tied to the site address. Export an **Organization backup** from your previous Limitless address and restore it after signing in to the same Telegram account on the beta. See the [private beta checklist](TELEGRAM_TEST.md#phase-7-private-web-beta).
 
@@ -169,7 +175,7 @@ npx --no-install playwright install chromium
 npm run verify:web
 ```
 
-The checks build the production bundle, validate the Preview configuration handler with synthetic values, and run the desktop and narrow-screen sign-in smoke test against a local server. An installed Chromium browser can be used by setting `LIMITLESS_TEST_CHROMIUM` to its executable path. [Playwright CI setup](https://playwright.dev/docs/ci)
+The checks build the production bundle, validate the Preview and Production configuration handler with synthetic values, and run the desktop and narrow-screen sign-in smoke test against a local server. An installed Chromium browser can be used by setting `LIMITLESS_TEST_CHROMIUM` to its executable path. [Playwright CI setup](https://playwright.dev/docs/ci)
 
 1. Record the commit and the ready Vercel Preview deployment. Open the branch Preview in a fresh browser without deployment access and confirm the page and configuration route require Vercel sign-in. [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
 2. With approved Preview access, have a tester sign in to Telegram, open a subgroup, transfer a disposable file, verify it, restore organization, and sign out. Note the build and any steps the tester needed help with.

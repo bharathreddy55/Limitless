@@ -59,7 +59,6 @@ function RetryCode({ retryAt, busy, onRetry }: { retryAt: number; busy: boolean;
   </button>
 }
 const rpcFailure = (reason: unknown, fallback: string) => describeFailure(reason, fallback, 'production')
-const hostedTelegramSignIn = 'https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/'
 const subgroupFailure = 'Could not finish subgroup setup. If the subgroup was added, use the action next to it to continue.'
 const regionNames = new Intl.DisplayNames('en', { type: 'region' })
 const countries = getCountries().map((country) => ({
@@ -1130,12 +1129,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
               }} />
             </label></div>
           </>}
-        </section> : !isNativeApp && window.location.hostname === 'limitless-tan.vercel.app' ? <div className="saved-auth">
-          <p>Telegram sign-in is available on the protected Limitless Preview. Open it to request your Telegram code.</p>
-          <a className="button primary sign-in-submit" href={hostedTelegramSignIn}>
-            Open Telegram sign-in <ArrowRight size={18} aria-hidden="true" />
-          </a>
-        </div> : <form className="saved-auth" method="post" onSubmit={requestCode}>
+        </section> : <form className="saved-auth" method="post" onSubmit={requestCode}>
           <p>Enter the phone number linked to your Telegram account. Telegram will send you a sign-in code.</p>
           <div className="saved-phone-fields">
             <div>

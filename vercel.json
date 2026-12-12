@@ -3,14 +3,6 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "redirects": [
-    {
-      "source": "/",
-      "has": [{ "type": "host", "value": "limitless-tan.vercel.app" }],
-      "destination": "https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/",
-      "permanent": false
-    }
-  ],
   "rewrites": [
     { "source": "/__limitless/telegram-config", "destination": "/api/telegram-config" }
   ],
