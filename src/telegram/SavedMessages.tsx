@@ -1396,7 +1396,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       <button className="icon-button telegram-shortcut-device" type="button" aria-label="Open local library" title="Open local library"
         onClick={onBack}><HardDrive size={19} aria-hidden="true" />{isAndroidApp && <span className="android-tab-label">On device</span>}</button>
     </nav>
-    <aside id={sidebarId} className="telegram-sidebar" hidden={!sidebarOpen}>
+    <aside id={sidebarId} className="telegram-sidebar" hidden={!sidebarOpen} inert={!sidebarOpen}>
       <div className="telegram-sidebar-library">
         <h2 className="telegram-sidebar-label">Library</h2>
         <nav aria-label="Telegram library" className="telegram-sidebar-nav">

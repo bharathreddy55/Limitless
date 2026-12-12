@@ -233,7 +233,7 @@
   width: 100%; height: 100dvh; min-height: 0; margin: 0; overflow: hidden;
   padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
 }
-.telegram-shell-collapsed { grid-template-columns: var(--telegram-rail-width) 0 minmax(0, 1fr); }
+.telegram-shell-collapsed { grid-template-columns: var(--telegram-rail-width) 0px minmax(0, 1fr); }
 .telegram-sidebar-header {
   grid-column: 2; grid-row: 1; display: flex; justify-content: space-between; align-items: center; gap: .4rem;
   padding: env(safe-area-inset-top, 0px) .65rem 0;
@@ -290,9 +290,10 @@
   display: inline-flex; align-items: center; width: 2rem; height: 1.2rem; flex: none; margin-inline-start: auto;
   padding: .15rem; border: 1px solid var(--field-line); border-radius: 1rem; background: var(--tone);
 }
-.telegram-theme-track::after { content: ''; width: .78rem; height: .78rem; border-radius: 50%; background: var(--muted); }
-.telegram-theme-toggle[aria-checked="true"] .telegram-theme-track { justify-content: end; border-color: var(--primary); background: var(--primary); }
-.telegram-theme-toggle[aria-checked="true"] .telegram-theme-track::after { background: var(--on-primary); }
+.telegram-theme-track::after { content: ''; flex: none; width: .78rem; height: .78rem; border-radius: 50%; background: var(--muted); }
+.telegram-theme-toggle[aria-checked="true"] .telegram-theme-track { border-color: var(--primary); background: var(--primary); }
+.telegram-theme-toggle[aria-checked="true"] .telegram-theme-track::after { translate: calc(.92rem - 2px); background: var(--on-primary); }
+.telegram-theme-toggle[aria-checked="true"] .telegram-theme-track:dir(rtl)::after { translate: calc(-.92rem + 2px); }
 .telegram-shell .saved-new-album { color: light-dark(#fff, #003733); background: light-dark(#0f6b63, #80d5cb); border-color: transparent; }
 .telegram-album-summary, .telegram-album-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; }
 .telegram-album-toolbar { justify-content: space-between; }
@@ -369,6 +370,34 @@
   .telegram-shell-android:has(input:focus, textarea:focus) .telegram-shortcuts { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .telegram-library .telegram-album-card { transition: border-color 140ms ease, box-shadow 140ms ease; }
+  .telegram-theme-track, .telegram-sidebar button {
+    transition: background-color var(--motion-quick) ease, border-color var(--motion-quick) ease, color var(--motion-quick) ease;
+  }
+  .telegram-theme-track::after { transition: translate var(--motion-panel) var(--ease-out), background-color var(--motion-quick) ease; }
+  .telegram-sidebar {
+    transition: opacity var(--motion-panel) var(--ease-out), translate var(--motion-panel) var(--ease-out),
+      display var(--motion-panel) allow-discrete;
+  }
+  .telegram-sidebar[hidden] { opacity: 0; translate: 0 -.4rem; }
+  @starting-style {
+    .telegram-sidebar:not([hidden]) { opacity: 0; translate: 0 -.4rem; }
+  }
+  @media (min-width: 791px) {
+    .telegram-shell { transition: grid-template-columns var(--motion-panel) var(--ease-out); }
+    .telegram-sidebar { min-width: 0; overflow-x: hidden; }
+    .telegram-sidebar[hidden] { translate: -.45rem 0; }
+    @starting-style {
+      .telegram-sidebar:not([hidden]) { translate: -.45rem 0; }
+    }
+  }
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    .saved-management .saved-card::details-content {
+      interpolate-size: allow-keywords; block-size: 0; overflow: clip; opacity: 0;
+      transition: block-size var(--motion-panel) var(--ease-out), opacity var(--motion-quick) ease,
+        content-visibility var(--motion-panel) allow-discrete;
+    }
+    .saved-management .saved-card[open]::details-content { block-size: auto; opacity: 1; }
+  }
+  .telegram-library .telegram-album-card { transition: border-color var(--motion-quick) ease, box-shadow var(--motion-quick) ease; }
   .telegram-library .telegram-album-card:not(:disabled):hover { box-shadow: var(--shadow-soft); }
 }

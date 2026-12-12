@@ -15,6 +15,9 @@
   --focus: light-dark(#5b44c8, #ccbcff);
   --field-line: light-dark(#798298, #8590aa);
   --touch-size: 3rem;
+  --motion-quick: 140ms;
+  --motion-panel: 220ms;
+  --ease-out: cubic-bezier(.2, .75, .25, 1);
   --shadow-soft: 0 14px 45px light-dark(#1b21400e, #080a1340);
   --rose: light-dark(#962c62, #f9adcf);
   --danger: light-dark(#ae2740, #ffb4be);
@@ -37,6 +40,7 @@ button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: wait; opacity: .65; }
 button, a, input, select { -webkit-tap-highlight-color: transparent; }
+:is(button, summary, .button) { touch-action: manipulation; }
 :is(button, a, input, select, summary):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
@@ -305,7 +309,7 @@ h1, h2, p { margin: 0; }
 .photo-timeline-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem .75rem; font-size: .82rem; }
 .photo-timeline-more { border: 0; border-radius: .35rem; padding: .25rem .5rem; color: inherit; background: #453c53; font-size: inherit; }
 .photo-timeline-more:disabled { opacity: .55; }
-.photo-timeline-strip { display: flex; gap: .4rem; overflow-x: auto; padding: .2rem; scrollbar-width: thin; color-scheme: dark; }
+.photo-timeline-strip { display: flex; gap: .4rem; overflow-x: auto; overscroll-behavior-inline: contain; padding: .2rem; scrollbar-width: thin; color-scheme: dark; }
 .photo-timeline-strip > button {
   position: relative; flex: 0 0 3.7rem; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden;
   padding: 0; border: 2px solid transparent; border-radius: .5rem; background: #383144; color: inherit;
@@ -404,7 +408,21 @@ h1, h2, p { margin: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .button, .nav-link, .nav-icon, .search { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+  :is(.button, .icon-button, .nav-link, .nav-icon, .search, .album-photo-options button) {
+    transition: background-color var(--motion-quick) ease, border-color var(--motion-quick) ease,
+      color var(--motion-quick) ease, scale var(--motion-quick) var(--ease-out), filter var(--motion-quick) ease;
+  }
+  :is(.button, .icon-button, .nav-link, .album-photo-options button):active:not(:disabled) { scale: .975; }
+  .album-photo-layout > .button > svg { transition: rotate var(--motion-panel) var(--ease-out); }
+  .album-photo-layout > .button[aria-expanded="true"] > svg { rotate: 180deg; }
+  .album-photo-options {
+    transition: opacity var(--motion-panel) var(--ease-out), translate var(--motion-panel) var(--ease-out),
+      display var(--motion-panel) allow-discrete;
+  }
+  .album-photo-options[hidden] { opacity: 0; translate: 0 -.3rem; }
+  @starting-style {
+    .album-photo-options:not([hidden]) { opacity: 0; translate: 0 -.3rem; }
+  }
 }
 
 @media (hover: none) {

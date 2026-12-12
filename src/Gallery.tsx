@@ -106,7 +106,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
         onClick={() => setLayoutOpen(open => !open)}>
         Layout <span className="album-current-layout">{layout.label}</span><ChevronDown size={16} aria-hidden="true" />
       </button>
-      <div id={layoutId} className="album-photo-options" role="group" aria-label="Media layout" hidden={!layoutOpen}>
+      <div id={layoutId} className="album-photo-options" role="group" aria-label="Media layout" hidden={!layoutOpen} inert={!layoutOpen}>
         {mediaLayouts.map(option => <button key={option.id} type="button" aria-pressed={layout.id === option.id} disabled={busy} onClick={() => {
           setLayout(option)
           setRevealed(undefined)

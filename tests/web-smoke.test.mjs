@@ -403,6 +403,11 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         const albums = page => page.getByRole('heading', { name: 'Telegram albums', exact: true })
         await albums(first).waitFor()
         const themeSwitch = first.getByRole('switch', { name: 'Dark mode' })
+        const thumbTransition = () => themeSwitch.locator('.telegram-theme-track').evaluate(track => getComputedStyle(track, '::after').transitionDuration)
+        await first.emulateMedia({ reducedMotion: 'reduce' })
+        assert.equal(await thumbTransition(), '0s')
+        await first.emulateMedia({ reducedMotion: 'no-preference' })
+        assert.match(await thumbTransition(), /0\.22s/)
         await first.emulateMedia({ colorScheme: 'dark' })
         await first.waitForFunction(() => document.querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'true')
         await themeSwitch.click()
@@ -428,6 +433,11 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await first.getByRole('button', { name: 'Show sidebar' }).click()
         for (const width of [1280, 320]) {
           await first.setViewportSize({ width, height: 420 })
+          await first.waitForFunction(() => {
+            const shell = document.querySelector('.telegram-shell')
+            return !shell?.getAnimations().some(animation => animation.playState === 'running') &&
+              !shell?.querySelector('.telegram-sidebar')?.getAnimations().some(animation => animation.playState === 'running')
+          })
           await telegramContent.evaluate(pane => pane.scrollTo(0, 0))
           const hideSidebar = first.getByRole('button', { name: 'Hide sidebar' })
           const before = await sidebarNav.boundingBox()
