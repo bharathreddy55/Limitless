@@ -91,6 +91,16 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await desktop.getByRole('button', { name: 'Open Dolomites.jpg', exact: true }).click()
         const photo = desktop.getByRole('dialog', { name: 'Dolomites.jpg', exact: true })
         await photo.getByRole('img', { name: 'Dolomites.jpg', exact: true }).waitFor()
+        await desktop.setViewportSize({ width: 360, height: 400 })
+        await photo.locator('.photo-frame img.photo-ready').waitFor()
+        assert.ok(await photo.evaluate(dialog => {
+          const image = dialog.querySelector('.photo-frame img')
+          const timeline = dialog.querySelector('.photo-timeline')
+          return getComputedStyle(image).objectFit === 'contain' &&
+            image.getBoundingClientRect().bottom <= timeline.getBoundingClientRect().top + 1 &&
+            timeline.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom
+        }))
+        await desktop.setViewportSize({ width: 320, height: 640 })
         const photoTimeline = photo.getByRole('region', { name: 'Photo timeline' })
         assert.equal(await photoTimeline.getByRole('button', { name: 'View Dolomites.jpg' }).getAttribute('aria-current'), 'true')
         await photoTimeline.getByRole('button', { name: 'View Lakeside boats.jpg' }).click()

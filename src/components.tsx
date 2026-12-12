@@ -237,6 +237,22 @@ export function handlePreviewArrows(event: KeyboardEvent<HTMLDialogElement>, onP
   }
 }
 
+export function PhotoFrame({ src, name, onError, children }: {
+  src?: string
+  name: string
+  onError: () => void
+  children?: ReactNode
+}) {
+  const [loadedSrc, setLoadedSrc] = useState<string>()
+  const ready = Boolean(src && loadedSrc === src)
+  return <div className="photo-frame" aria-busy={!ready && !children}>
+    {!ready && !children && <span className="photo-placeholder" aria-hidden="true" />}
+    {src && <img className={ready ? 'photo-ready' : undefined} src={src} alt={name}
+      onLoad={() => setLoadedSrc(src)} onError={onError} />}
+    {children}
+  </div>
+}
+
 export function PhotoTimeline<T extends DisplayFile>({ photos, activeId, onOpen, thumbnail, disabled, onLoadOlder }: {
   photos: T[]
   activeId: string
@@ -306,15 +322,22 @@ export function FileDetails({ file, folders, onMove, onRemove, onClose, onFavori
   return (
     <Modal title={file.name} onClose={onClose} wide media={media} onKeyDown={browse}
       photoActions={kind === 'image' ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
-      {media && <div className="media-stage">
-        {url && !mediaFailed && canShowImage && <img src={url} alt={file.name} onError={() => setMediaFailed(true)} />}
-        {url && !mediaFailed && kind === 'video' && <video src={url} controls playsInline preload="metadata"
-          aria-label={file.name} onError={() => setMediaFailed(true)} />}
-        {(mediaFailed || (kind === 'image' && !canShowImage)) && <p>Preview unavailable. Download this file to open it.</p>}
-        <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} photo={kind === 'image'} />
+      {kind === 'image' && <div className="photo-viewer">
+        <div className="media-stage photo-stage">
+          <PhotoFrame src={canShowImage && !mediaFailed ? url : undefined} name={file.name} onError={() => setMediaFailed(true)}>
+            {(mediaFailed || !canShowImage) && <p>Preview unavailable. Download this file to open it.</p>}
+          </PhotoFrame>
+          <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} photo />
+        </div>
+        <PhotoTimeline photos={photos} activeId={file.id} onOpen={onOpenPhoto} disabled={confirm || busy}
+          thumbnail={photo => <PhotoThumbnail file={photo} />} />
       </div>}
-      {kind === 'image' && <PhotoTimeline photos={photos} activeId={file.id} onOpen={onOpenPhoto} disabled={confirm || busy}
-        thumbnail={photo => <PhotoThumbnail file={photo} />} />}
+      {kind === 'video' && <div className="media-stage">
+        {url && !mediaFailed && <video src={url} controls playsInline preload="metadata"
+          aria-label={file.name} onError={() => setMediaFailed(true)} />}
+        {mediaFailed && <p>Preview unavailable. Download this file to open it.</p>}
+        <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={confirm || busy} />
+      </div>}
       <div id={actionsId} className="dialog-body" hidden={kind === 'image' && !actionsOpen}>
         {url && kind === 'pdf' && (
           <object className="pdf-preview" data={url} type="application/pdf" aria-label={`Preview of ${file.name}`}>

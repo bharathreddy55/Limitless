@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Download, FileImage, FolderInput, Heart, Trash2 } from 'lucide-react'
-import { DeviceFileActions, FileBadge, Modal, PhotoTimeline, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
+import { DeviceFileActions, FileBadge, Modal, PhotoFrame, PhotoTimeline, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
 import { isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
 import { canPreviewImage, displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
@@ -186,26 +186,28 @@ export function SavedDetails({ file, session, folders, sourceName, onMove, onTag
   return <Modal title={file.name} onClose={onClose} wide media={image || (preview && kind === 'video')}
     onKeyDown={image && !navigationDisabled ? event => handlePreviewArrows(event, onPrevious, onNext) : undefined}
     photoActions={image ? { panelId: actionsId, open: actionsOpen, onToggle: () => setActionsOpen(open => !open) } : undefined}>
-    {image && <div className="media-stage">
-      {photoUrl && <img src={photoUrl} alt={file.name} onError={() => {
-        if (photo?.original) {
-          setPhoto(undefined)
-          setPhotoRequest(request => ({ ...request, thumbnailOnly: true }))
-        } else setPhoto(null)
-      }} />}
-      {photo === undefined && <p role="status">Loading photo…</p>}
-      {photo === null && <div className="photo-preview-status">
-        <p role="status">Preview unavailable. You can download the original from Photo actions.</p>
-        <button className="button" type="button" onClick={() => {
-          setPhoto(undefined)
-          setPhotoRequest(request => ({ ...request, attempt: request.attempt + 1 }))
-        }}>Retry preview</button>
-      </div>}
-      <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={navigationDisabled} photo />
-      {navigationMessage && <p className="photo-navigation-message" role="status">{navigationMessage}</p>}
+    {image && <div className="photo-viewer">
+      <div className="media-stage photo-stage">
+        <PhotoFrame src={photoUrl} name={file.name} onError={() => {
+          if (photo?.original) {
+            setPhoto(undefined)
+            setPhotoRequest(request => ({ ...request, thumbnailOnly: true }))
+          } else setPhoto(null)
+        }}>
+          {photo === null && <div className="photo-preview-status">
+            <p role="status">Preview unavailable. You can download the original from Photo actions.</p>
+            <button className="button" type="button" onClick={() => {
+              setPhoto(undefined)
+              setPhotoRequest(request => ({ ...request, attempt: request.attempt + 1 }))
+            }}>Retry preview</button>
+          </div>}
+        </PhotoFrame>
+        <PreviewArrows onPrevious={onPrevious} onNext={onNext} disabled={navigationDisabled} photo />
+        {navigationMessage && <p className="photo-navigation-message" role="status">{navigationMessage}</p>}
+      </div>
+      <PhotoTimeline photos={photos} activeId={file.id} onOpen={onOpenPhoto} onLoadOlder={onLoadOlderPhotos}
+        disabled={navigationDisabled} thumbnail={photo => <SavedThumbnail file={photo} session={session} />} />
     </div>}
-    {image && <PhotoTimeline photos={photos} activeId={file.id} onOpen={onOpenPhoto} onLoadOlder={onLoadOlderPhotos}
-      disabled={navigationDisabled} thumbnail={photo => <SavedThumbnail file={photo} session={session} />} />}
     {preview && url && kind === 'video' && <div className="media-stage"><video src={url} controls playsInline aria-label={file.name} /></div>}
     <div id={actionsId} className="dialog-body" hidden={image && !actionsOpen}>
       {preview && url && kind === 'pdf' && <object className="pdf-preview" data={url} type="application/pdf" aria-label={file.name}>
