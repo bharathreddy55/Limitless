@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent } from 'react'
 import { Album, ArrowLeft, ChevronDown, Files, HardDrive, Heart, Image, Images, Infinity, Plus, Search, Send, Settings as SettingsIcon, Upload, X } from 'lucide-react'
-import { DeleteImagesDialog, FileDetails, FolderForm, ImageSelectionActions, Settings } from './components'
+import { AlbumChangeDialog, DeleteImagesDialog, FileDetails, FolderForm, ImageSelectionActions, Settings } from './components'
 import { AlbumGrid, FileList, MediaGallery } from './Gallery'
 import { WorkspaceBoundary } from './telegram/WorkspaceBoundary'
 import { LocalImageZip } from './LocalImageZip'
-import { fileKind, formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
-import { addFiles, addFolder, loadLibrary, loadLocalFiles, putFile, putTheme, removeFile, removeFiles } from './storage'
+import { fileKind, folderPaths, formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
+import { addFiles, addFolder, albumEditError, editFolder, loadLibrary, loadLocalFiles, moveLocalFiles, putFile, putTheme, removeFile, removeFiles } from './storage'
 
 const SavedMessages = lazy(() => import('./telegram/TabWorkspace'))
 
@@ -24,7 +24,7 @@ const sortOptions = [
 
 type Destination = typeof destinations[number]['id']
 type Sort = typeof sortOptions[number]['id']
-type Dialog = { kind: 'folder' | 'settings' } | { kind: 'file'; id: string }
+type Dialog = { kind: 'folder' | 'settings' | 'rename-album' | 'move-album' | 'move-images' } | { kind: 'file'; id: string }
 
 const fileNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 const countLabel = (count: number, label: string) => `${count} ${label}${count === 1 ? '' : 's'}`
@@ -149,6 +149,26 @@ export function App() {
       await putFile(file)
       setLibrary((current) => current && { ...current, files: current.files.map((item) => item.id === file.id ? file : item) })
     }, 'Could not update this file. Try again.')
+  }
+
+  function changeAlbum(id: string, name: string, parentId: string | null) {
+    void save(async () => {
+      const updated = await editFolder(id, parentId, name)
+      setLibrary(current => current && { ...current, folders: current.folders.map(folder => folder.id === id ? updated : folder) })
+      closeDialog()
+      setFeedback('Album updated.')
+    }, 'Could not update this album.')
+  }
+
+  function moveImages(selected: LibraryFile[], folderId: string) {
+    if (!library?.folders.some(folder => folder.id === folderId) || !selected.length) return
+    void save(async () => {
+      const updates = await moveLocalFiles(selected.map(file => file.id), folderId)
+      setLibrary(current => current && { ...current, files: current.files.map(file => updates.get(file.id) ?? file) })
+      setImageSelection(undefined)
+      closeDialog()
+      setFeedback(`Moved ${countLabel(updates.size, 'image')}.`)
+    }, 'Could not move the selected images.')
   }
 
   function deleteFile(file: LibraryFile) {
@@ -330,6 +350,10 @@ export function App() {
           </div>
           {albumIndex && <button className="button" onClick={() => showDialog({ kind: 'folder' })}><Plus size={18} /> New album</button>}
           {album && !term && <button className="button" onClick={() => showDialog({ kind: 'folder' })}><Plus size={18} /> New child album</button>}
+          {album && !term && <>
+            <button className="button" disabled={busy} onClick={() => showDialog({ kind: 'rename-album' })}>Rename album</button>
+            <button className="button" disabled={busy} onClick={() => showDialog({ kind: 'move-album' })}>Move album</button>
+          </>}
           {album && !term && !activeImageSelection && photos.length > 0 && <button className="button" type="button" disabled={busy}
             onClick={() => { setError(''); setImageSelection(new Set()) }}>Select images</button>}
           {!timelineView && <div className="sort-control">
@@ -343,6 +367,7 @@ export function App() {
         {!dialog && !imagesToDelete && error && <p role="alert" className="error banner">{error}</p>}
         <p role="status" className={feedback ? 'feedback' : 'sr-only'}>{feedback}</p>
         {activeImageSelection && <ImageSelectionActions count={selectedImages.length} busy={busy}
+          onMove={() => showDialog({ kind: 'move-images' })}
           onDelete={() => { setError(''); setImagesToDelete(selectedImages) }} onDone={() => setImageSelection(undefined)}
           zip={<LocalImageZip files={selectedImages} disabled={busy} />} />}
 
@@ -372,6 +397,20 @@ export function App() {
 
       {dragging && <div className="drop-overlay"><div><Upload size={32} /><strong>Drop files to import</strong><span>{album ? `Add to ${album.name}` : 'Add to your library'}</span></div></div>}
       {dialog?.kind === 'folder' && <FolderForm parentName={album?.name} busy={busy} error={error} onCreate={createFolder} onClose={closeDialog} />}
+      {album && dialog?.kind === 'rename-album' && <AlbumChangeDialog title="Rename album" action="Save name" name={album.name}
+        busy={busy} error={error} onClose={closeDialog} onSave={name => {
+          const invalid = albumEditError(folders, album.id, album.parentId ?? null, name)
+          if (invalid) setError(invalid)
+          else changeAlbum(album.id, name, album.parentId ?? null)
+        }} />}
+      {album && dialog?.kind === 'move-album' && <AlbumChangeDialog title="Move album" action="Move album" busy={busy} error={error}
+        destinations={[{ id: 'root', label: 'All albums' }, ...[...folderPaths(folders)]
+          .filter(([id]) => !albumEditError(folders, album.id, id, album.name))
+          .map(([id, label]) => ({ id, label }))].filter(item => item.id !== (album.parentId ?? 'root'))}
+        onClose={closeDialog} onSave={id => changeAlbum(album.id, album.name, id === 'root' ? null : id)} />}
+      {dialog?.kind === 'move-images' && <AlbumChangeDialog title={`Move ${countLabel(selectedImages.length, 'image')}`} action="Move images"
+        busy={busy} error={error} destinations={[...folderPaths(folders)].filter(([id]) => id !== albumId).map(([id, label]) => ({ id, label }))}
+        onClose={closeDialog} onSave={id => moveImages(selectedImages, id)} />}
       {dialog?.kind === 'settings' && <Settings theme={theme} onTheme={changeTheme} onClose={closeDialog} busy={busy} error={error} />}
       {activeFile && <FileDetails key={activeFile.id} file={activeFile} folders={folders} busy={busy} error={error} onClose={closeDialog}
         onMove={(folderId) => updateFile({ ...activeFile, folderId })} onRemove={() => deleteFile(activeFile)}

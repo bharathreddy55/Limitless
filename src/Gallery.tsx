@@ -21,10 +21,10 @@ const groupDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: '
 const photoLayouts = [
   { id: 'timeline', label: 'Timeline', pageSize: 0 },
   { id: 'single', label: 'Large photo', pageSize: 1 },
-  { id: 'nine', label: '9 per page', pageSize: 9 },
-  { id: 'sixteen', label: '16 per page', pageSize: 16 },
-  { id: 'twenty-five', label: '25 per page', pageSize: 25 },
-  { id: 'thirty-six', label: '36 per page', pageSize: 36 },
+  { id: 'nine', label: '3 × 3 (9 per page)', pageSize: 9 },
+  { id: 'sixteen', label: '4 × 4 (16 per page)', pageSize: 16 },
+  { id: 'twenty-five', label: '5 × 5 (25 per page)', pageSize: 25 },
+  { id: 'thirty-six', label: '6 × 6 (36 per page)', pageSize: 36 },
   { id: 'names', label: 'Names only', pageSize: 0 },
 ] as const
 

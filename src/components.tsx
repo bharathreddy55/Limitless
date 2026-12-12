@@ -107,11 +107,37 @@ export function FolderForm({ busy, error, onCreate, onClose, parentName }: {
   )
 }
 
-export function ImageSelectionActions({ count, telegram, busy, onDelete, onDone, zip }: {
-  count: number; telegram?: boolean; busy: boolean; onDelete: () => void; onDone: () => void; zip: ReactNode
+export function AlbumChangeDialog({ title, action, name, destinations, message, busy, error, onSave, onClose }: {
+  title: string; action: string; name?: string; destinations?: { id: string; label: string }[];
+  message?: string; busy: boolean; error: string; onSave: (value: string) => void; onClose: () => void
+}) {
+  const [value, setValue] = useState(name ?? '')
+  const field = useId()
+  const valid = destinations ? destinations.some(destination => destination.id === value) : Boolean(value.trim())
+  return <Modal title={title} onClose={() => { if (!busy) onClose() }}>
+    <form className="dialog-body" onSubmit={event => { event.preventDefault(); if (valid && !busy) onSave(value.trim()) }}>
+      {message && <p>{message}</p>}
+      <label htmlFor={field}>{destinations ? 'Destination album' : 'Album name'}</label>
+      {destinations ? <select data-initial-focus id={field} value={value} onChange={event => setValue(event.target.value)} disabled={busy}>
+        <option value="">Choose an album</option>
+        {destinations.map(destination => <option key={destination.id} value={destination.id}>{destination.label}</option>)}
+      </select> : <input data-initial-focus id={field} value={value} maxLength={64}
+        onChange={event => setValue(event.target.value)} disabled={busy} />}
+      {error && <p role="alert" className="error">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="button primary" disabled={!valid || busy}>{action}</button>
+      </div>
+    </form>
+  </Modal>
+}
+
+export function ImageSelectionActions({ count, telegram, busy, onDelete, onMove, onDone, zip }: {
+  count: number; telegram?: boolean; busy: boolean; onDelete: () => void; onMove: () => void; onDone: () => void; zip: ReactNode
 }) {
   return <section className="image-selection-actions" aria-label="Selected images">
     <span role="status">{count} selected</span>
+    <button className="button" type="button" disabled={busy || !count} onClick={onMove}>Move selected images</button>
     <button className="button danger" type="button" disabled={busy || !count} onClick={onDelete}>
       <Trash2 size={17} aria-hidden="true" /> {telegram ? 'Delete selection from Telegram' : 'Delete selected images'}
     </button>

@@ -150,7 +150,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.equal(await albumImages.getByRole('button', { name: /^Open / }).count(), 1)
         await desktop.getByRole('button', { name: 'Next photo page', exact: true }).click()
         await albumImages.getByRole('button', { name: 'Open Lakeside boats.jpg', exact: true }).waitFor()
-        for (const option of ['9 per page', '16 per page', '25 per page', '36 per page', 'Names only']) {
+        for (const option of ['3 × 3 (9 per page)', '4 × 4 (16 per page)', '5 × 5 (25 per page)', '6 × 6 (36 per page)', 'Names only']) {
         await layoutButton.click()
         const layout = photoLayout.getByRole('button', { name: option, exact: true })
         await layout.click()
@@ -161,7 +161,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.equal(await albumImages.locator('img').count(), 0)
         await desktop.setViewportSize({ width: 320, height: 640 })
         await layoutButton.click()
-        await photoLayout.getByRole('button', { name: '36 per page', exact: true }).waitFor()
+        await photoLayout.getByRole('button', { name: '6 × 6 (36 per page)', exact: true }).waitFor()
         assert.ok(await desktop.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         await desktop.getByRole('heading', { name: 'Into the mountains', exact: true, level: 1 }).click()
         assert.equal(await layoutButton.getAttribute('aria-expanded'), 'false')
@@ -182,6 +182,34 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await confirmImages.getByRole('button', { name: 'Delete 2 images', exact: true }).click()
         await desktop.getByRole('button', { name: 'Open Alpine autumn.jpg', exact: true }).waitFor()
         assert.equal(await desktop.getByRole('button', { name: 'Open Dolomites.jpg', exact: true }).count(), 0)
+        await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
+        await desktop.getByRole('button', { name: /^Documents\b/ }).click()
+        await desktop.getByRole('button', { name: 'New child album', exact: true }).click()
+        await desktop.getByLabel('Album name').fill('Move destination')
+        await desktop.getByRole('button', { name: 'Create album', exact: true }).click()
+        await desktop.getByRole('heading', { name: 'Move destination', exact: true }).waitFor()
+        await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
+        await desktop.getByRole('button', { name: /Into the mountains/ }).click()
+        await desktop.getByRole('button', { name: 'Select images', exact: true }).click()
+        await desktop.getByRole('button', { name: 'Select Alpine autumn.jpg', exact: true }).click()
+        await desktop.getByRole('button', { name: 'Move selected images', exact: true }).click()
+        await desktop.getByLabel('Destination album').selectOption({ label: 'Documents / Move destination' })
+        await desktop.getByRole('button', { name: 'Move images', exact: true }).click()
+        await desktop.getByRole('status').filter({ hasText: 'Moved 1 image.' }).waitFor()
+        await navigation.getByRole('button', { name: 'Albums', exact: true }).click()
+        await desktop.getByRole('button', { name: /^Documents\b/ }).click()
+        await desktop.getByRole('button', { name: /^Move destination\b/ }).click()
+        await desktop.getByRole('button', { name: 'Open Alpine autumn.jpg', exact: true }).waitFor()
+        await desktop.getByRole('button', { name: 'Rename album', exact: true }).click()
+        await desktop.getByLabel('Album name').fill('Relocated photos')
+        await desktop.getByRole('button', { name: 'Save name', exact: true }).click()
+        await desktop.getByRole('heading', { name: 'Relocated photos', exact: true }).waitFor()
+        await desktop.getByRole('button', { name: 'Move album', exact: true }).click()
+        await desktop.getByLabel('Destination album').selectOption({ label: 'Into the mountains' })
+        await desktop.getByRole('dialog', { name: 'Move album' }).getByRole('button', { name: 'Move album', exact: true }).click()
+        await desktop.getByRole('button', { name: 'Into the mountains', exact: true }).click()
+        await desktop.getByRole('button', { name: /^Relocated photos\b/ }).click()
+        await desktop.getByRole('button', { name: 'Open Alpine autumn.jpg', exact: true }).waitFor()
         await desktop.getByRole('button', { name: 'Telegram', exact: true }).click()
         await desktop.getByRole('heading', { name: 'Sign in to Limitless' }).waitFor()
 
@@ -249,10 +277,15 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
             async exportSession() { return 'fixture-session' }
             async importSession(value) { if (value !== 'fixture-session') throw Error('Wrong session') }
             async getMe() { return {id:17} }
+          async setChatTitle(peer, title) {
+            window.archiveTitles ??= {}
+            window.archiveTitles[peer.chatId ?? peer.channelId] = title
+          }
             async *iterDialogs({archived}) {
               if (archived !== 'only') throw Error('Archive filter missing')
               yield {peer:{type:'user',displayName:'Personal conversation'}}
-              for (const [id, title] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group'],[37,'Kotitheerdham Temple:NOVEMBER::2026::tgstorage'],[38,'Prasanna:Nandu::::tgstorage ']]) {
+              for (const [id, original] of [[34,'Trips / Japan · Tokyo'],[35,'Old group'],[36,'Old group'],[37,'Kotitheerdham Temple:NOVEMBER::2026::tgstorage'],[38,'Prasanna:Nandu::::tgstorage ']]) {
+                const title = window.archiveTitles?.[id] ?? original
                 if (id === 34 && window.unarchivedTrip) continue
                 if (id === 38) {
                   yield {peer:{type:'chat',id:-1000000000038,displayName:title,raw:{_:'channel',id},isMin:true}}
@@ -335,23 +368,45 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
           assert.equal((await back.innerText()).trim(), 'Back')
           await back.click()
         }
-        const coverImage = {
-          name: 'cover.png', mimeType: 'image/png',
-          buffer: Buffer.from((await first.evaluate(() => document.createElement('canvas').toDataURL())).split(',')[1], 'base64'),
-        }
-        const addCover = async () => {
-          await first.getByLabel('Album cover image').setInputFiles(coverImage)
+        const coverDimensions = image => image.evaluate(async element => {
+          await element.decode()
+          return [element.naturalWidth, element.naturalHeight, getComputedStyle(element).objectFit]
+        })
+        const addCover = async (width, height) => {
+          const data = await first.evaluate(([width, height]) => {
+            const canvas = document.createElement('canvas')
+            canvas.width = width
+            canvas.height = height
+            const context = canvas.getContext('2d')
+            context.fillStyle = '#336699'
+            context.fillRect(0, 0, width, height)
+            return canvas.toDataURL().split(',')[1]
+          }, [width, height])
+          await first.getByLabel('Album cover image').setInputFiles({
+            name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64'),
+          })
           await first.getByRole('button', { name: 'Change cover', exact: true }).waitFor()
+          const scale = Math.min(1, 768 / Math.max(width, height))
+          assert.deepEqual(await coverDimensions(first.locator('.saved-heading-icon img')),
+            [Math.round(width * scale), Math.round(height * scale), 'cover'])
         }
         await first.getByRole('button', { name: 'New album', exact: true }).click()
         await first.getByLabel('Album name').fill('2026')
         await first.getByRole('button', { name: 'Create album' }).click()
-        await addCover()
+        await addCover(384, 1024)
         await goBack('all albums')
         assert.equal(await albumCard('2026').count(), 1)
         await albumCard('2026').getByText('1 child album · 412 photos', { exact: true }).waitFor()
         await first.waitForFunction(() => document.querySelector('[data-testid="album-photo-summary"]')?.textContent === '5 albums · About 431 photos')
-        assert.equal(await albumCard('2026').locator('img').count(), 1)
+        const portraitCover = albumCard('2026').locator('img')
+        assert.deepEqual(await coverDimensions(portraitCover), [288, 768, 'cover'])
+        await first.setViewportSize({ width: 390, height: 780 })
+        assert.ok(await portraitCover.evaluate(image => {
+          const frame = image.parentElement.getBoundingClientRect()
+          const photo = image.getBoundingClientRect()
+          return frame.width === photo.width && frame.height === photo.height
+        }))
+        await first.setViewportSize({ width: 1280, height: 800 })
         const origins = first.getByRole('group', { name: 'Album origin' })
         await origins.getByRole('button', { name: 'Created here', exact: true }).click()
         assert.equal(await albumCard('2026').count(), 1)
@@ -373,6 +428,15 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await first.goForward()
         await first.getByRole('heading', { name: 'Kotitheerdham Temple', exact: true, level: 1 }).waitFor()
         await first.getByRole('heading', { name: 'No files on this page' }).waitFor()
+        await first.getByRole('button', { name: 'Rename album', exact: true }).click()
+        await first.getByLabel('Album name').fill('Temple walkthrough')
+        await first.getByRole('button', { name: 'Save name', exact: true }).click()
+        await first.getByRole('heading', { name: 'Temple walkthrough', exact: true, level: 1 }).waitFor()
+        assert.equal(await first.evaluate(() => window.archiveTitles[37]), 'Temple walkthrough:November::2026::tgstorage')
+        await first.getByRole('button', { name: 'Rename album', exact: true }).click()
+        await first.getByLabel('Album name').fill('Kotitheerdham Temple')
+        await first.getByRole('button', { name: 'Save name', exact: true }).click()
+        await first.getByRole('heading', { name: 'Kotitheerdham Temple', exact: true, level: 1 }).waitFor()
         await checkReflow(first, 'Nested Telegram album')
         await first.setViewportSize({ width: 1280, height: 800 })
         assert.equal(await first.evaluate(() => window.openedChat), 37)
@@ -390,9 +454,9 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.equal(await albumTools.getByRole('button', { name: 'Search linked chats', exact: true }).count(), 0)
         assert.ok(await first.getByRole('region', { name: 'Manage album', exact: true }).getByRole('button', { name: 'Move to Deleted albums', exact: true }).isVisible())
         assert.ok(await first.getByRole('group', { name: 'Workspace actions' }).getByText('Account', { exact: true }).isVisible())
-        await addCover()
+        await addCover(1024, 384)
         await goBack('November')
-        await albumCard('Kotitheerdham Temple').locator('img').waitFor()
+        assert.deepEqual(await coverDimensions(albumCard('Kotitheerdham Temple').locator('img')), [768, 288, 'cover'])
         await albumCard('Kotitheerdham Temple').click()
         const albumPath = first.getByRole('navigation', { name: 'Album path' })
         await albumPath.getByRole('button', { name: '2026', exact: true }).click()
@@ -413,6 +477,19 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await createChild('Birthdays')
         await goBack('Family')
         assert.equal(await albumCard('Reunion').count(), 1)
+        await albumCard('Reunion').click()
+        await first.getByRole('button', { name: 'Move album', exact: true }).click()
+        const moveAlbum = first.getByRole('dialog', { name: 'Move album', exact: true })
+        await moveAlbum.getByLabel('Destination album').selectOption({ label: 'Nandu / Prasanna / Family / Birthdays' })
+        await moveAlbum.getByRole('button', { name: 'Move album', exact: true }).click()
+        await first.getByRole('status').filter({ hasText: 'Album moved.' }).waitFor()
+        await goBack('Birthdays')
+        await albumCard('Reunion').click()
+        await first.getByRole('button', { name: 'Move album', exact: true }).click()
+        await moveAlbum.getByLabel('Destination album').selectOption({ label: 'Nandu / Prasanna / Family' })
+        await moveAlbum.getByRole('button', { name: 'Move album', exact: true }).click()
+        await first.getByRole('status').filter({ hasText: 'Album moved.' }).waitFor()
+        await goBack('Family')
         await goBack('Prasanna')
         await albumCard('Photos and files').click()
         await first.getByRole('heading', {name:'No files on this page'}).waitFor()
@@ -499,11 +576,21 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         const third = await shared.newPage()
         await third.goto(origin)
         await albums(third).waitFor()
+        await shared.addInitScript(() => {
+          Object.defineProperty(window, 'SharedWorker', { configurable: true, value: undefined })
+        })
+        const newWindow = shared.waitForEvent('page')
+        await third.evaluate(() => {
+          window.open(location.href, '_blank', 'popup,noopener,width=900,height=760')
+        })
+        const fourth = await newWindow
+        await albums(fourth).waitFor({ timeout: 5000 })
+        assert.equal(await fourth.evaluate(() => window.codeRequests || 0), 0)
         const separateProfile = await browser.newPage()
         await separateProfile.goto(origin)
         await separateProfile.getByLabel('Phone number', { exact: true }).waitFor()
-        await second.locator('.account-actions summary').click()
-        await second.getByRole('button', { name: 'Sign out', exact: true }).click()
+        await fourth.locator('.account-actions summary').click()
+        await fourth.getByRole('button', { name: 'Sign out', exact: true }).click()
         await third.getByLabel('Phone number', { exact: true }).waitFor()
         await second.getByLabel('Phone number', { exact: true }).waitFor()
         await third.reload()

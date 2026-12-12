@@ -1,14 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode } from 'libphonenumber-js/min'
 import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, HardDrive, ImagePlus, Images, Infinity, LockKeyhole, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, SlidersHorizontal, X } from 'lucide-react'
-import { DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
+import { AlbumChangeDialog, DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, importDeviceSetup, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, type Folder, type Theme } from '../library'
-import { albumChatCoverKey, albumPathCoverKey, createTelegramAlbum, addTelegramSubgroup, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
+import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, clearImageCopy, createTelegramAlbum, addTelegramSubgroup, editFolder, editTelegramSubgroup, ensureTelegramAlbumPath, finishImageMove, moveAlbumPath, readImageCopy, rememberImageCopy, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
   updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramChatAddress, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
-import { createSavedSession, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
+import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
 import { BatchDownload } from './BatchDownload'
 import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
@@ -16,6 +16,7 @@ import { BatchActions, IndexBackup } from './SavedOrganization'
 import { SubgroupSettings } from './SubgroupSettings'
 import { TelegramAlbums } from './TelegramAlbums'
 import { albumLabel, chatDisplayTitle, telegramAlbumPath } from './album-title'
+import { albumDestinations, isAlbumPath, type AlbumDestination } from './album-destinations'
 import { albumsHome, currentAlbumRoute, forgetAlbumRoute, recordAlbumRoute, type AlbumRoute } from './album-history'
 import { makeAlbumCover } from './album-cover'
 import { formatAlbumPhotos } from './album-photo-counts'
@@ -167,6 +168,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const [batch, setBatch] = useState<Set<string>>()
   const [selectingImages, setSelectingImages] = useState(false)
   const [imagesToDelete, setImagesToDelete] = useState<SavedFile[]>()
+  const [albumChange, setAlbumChange] = useState<'rename' | 'move' | 'images'>()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState('')
@@ -189,6 +191,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       && !deletedKeys.has(albumChatCoverKey(chat.chatId)) && !isDeletedPath(telegramAlbumPath(chat.title)))
     return { folders: storedFolders.filter(folder => !hiddenFolders.has(folder.id)), groups, archivedChats }
   }, [storedFolders, storedGroups, discoveredChats, deletedAlbums])
+  const destinations = useMemo(() => albumDestinations(folders, groups, archivedChats), [folders, groups, archivedChats])
   const source = groups.find((group) => group.id === sourceId && group.state === 'archived')
   const album = folders.find((folder) => folder.id === albumId)
   const albumPhotos = source?.purpose === 'album-photos'
@@ -234,6 +237,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     setRouteToOpen(undefined)
     setConfirmDelete(false)
     setImagesToDelete(undefined)
+    setAlbumChange(undefined)
     setCreatingAlbum(false)
     setLinkedSearch(false)
     setLinkedSelection(undefined)
@@ -485,6 +489,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   function resetWorkspace() {
     forgetAlbumRoute()
     setRouteToOpen(undefined)
+    setAlbumChange(undefined)
     setArchiveChat(undefined)
     setArchivePath([])
     setArchivedChats([])
@@ -1163,6 +1168,185 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const navigationDisabled = Boolean(busy || queue)
   const sidebarAction = sidebarOpen ? 'Hide sidebar' : 'Show sidebar'
   const currentChat = archiveChat ?? sourcePeer
+  const editableFolder = showAlbums && !insideArchive ? album : undefined
+  const editableGroup = !archiveChat && !albumPhotos && source?.state === 'archived' ? source : undefined
+  const editablePath = archiveChat ? telegramAlbumPath(archiveChat.title) : [
+    ...(album ? folderSegments(folders).get(album.id) ?? [] : []), ...archivePath,
+    ...(editableGroup ? [editableGroup.name] : []),
+  ].map(albumLabel)
+  const albumMoveDestinations: AlbumDestination[] = [
+    ...(!editableGroup ? [{ id: 'root', label: 'All albums', path: [] }] : []),
+    ...destinations,
+  ].filter(target => !isAlbumPath(editablePath, target.path)
+    && JSON.stringify(target.path) !== JSON.stringify(editablePath.slice(0, -1)))
+  const imageMoveDestinations = destinations.filter(target => target.peer
+    ? target.peer.chatId !== currentChat?.chatId : !album || target.folderId !== album.id)
+
+  function closeAlbumChange() {
+    if (pending.current) return
+    setAlbumChange(undefined)
+    setError('')
+  }
+
+  function changeAlbum(name: string, destination?: AlbumDestination) {
+    const client = session.current
+    if (!client || !editablePath.length) return
+    const account = client.accountId
+    const parentPath = destination?.path ?? editablePath.slice(0, -1)
+    const nextPath = [...parentPath, albumLabel(name)]
+    void run('Updating album…', 'Could not update the album. Check your Telegram permissions and retry.', async () => {
+      if (JSON.stringify(editablePath) === JSON.stringify(nextPath) && !editableFolder && !editableGroup) {
+        setAlbumChange(undefined)
+        return
+      }
+      if (destination && isAlbumPath(editablePath, parentPath)) throw new TelegramError('Choose a destination outside this album and its descendants.')
+      const normalized = (path: string[]) => JSON.stringify(path.map(part => part.toLocaleLowerCase()))
+      if (normalized(editablePath) !== normalized(nextPath) && destinations.some(target => normalized(target.path) === normalized(nextPath))) {
+        throw new TelegramError('An album with that name already exists here.')
+      }
+      const parent = destination && (editableFolder || editableGroup) && parentPath.length
+        ? await ensureTelegramAlbumPath(account, parentPath) : undefined
+      const parentId = destination ? parent?.id ?? null : editableFolder?.parentId ?? editableGroup?.albumId ?? null
+      if (editableFolder) {
+        const error = albumEditError([...folders, ...(parent && !folders.some(folder => folder.id === parent.id) ? [parent] : [])],
+          editableFolder.id, parentId, name)
+        if (error) throw new TelegramError(error)
+      }
+      type ChatRename = { peer: NonNullable<typeof currentChat>; before: string; after: string }
+      const remote = new Map<number, ChatRename>()
+      const subgroupTitles = new Map<string, string>()
+      if (editableGroup) {
+        remote.set(editableGroup.peer.chatId, { peer: editableGroup.peer, before: editableGroup.title, after: checkChatTitle(nextPath) })
+      } else {
+        const linked = new Set(storedGroups.flatMap(group => 'peer' in group ? [group.peer.chatId] : []))
+        for (const chat of discoveredChats) {
+          const path = telegramAlbumPath(chat.title)
+          if (archiveChat ? archiveChat.chatId === chat.chatId : !linked.has(chat.chatId) && isAlbumPath(editablePath, path)) {
+            remote.set(chat.chatId, { peer: chat, before: chat.title, after: checkChatTitle([...nextPath, ...path.slice(editablePath.length)]) })
+          }
+        }
+        if (editableFolder) {
+          const paths = folderSegments(storedFolders)
+          for (const group of storedGroups) {
+            if (!('peer' in group)) continue
+            const path = paths.get(group.albumId)?.map(albumLabel)
+            if (!path || !isAlbumPath(editablePath, path)) continue
+            const relocated = [...nextPath, ...path.slice(editablePath.length)]
+            const after = checkChatTitle(group.purpose === 'album-photos' ? relocated : [...relocated, group.name])
+            subgroupTitles.set(group.id, after)
+            remote.set(group.peer.chatId, { peer: group.peer, before: group.title, after })
+          }
+        }
+      }
+      const changed: ChatRename[] = []
+      try {
+        for (const item of remote.values()) {
+          if (item.before === item.after) continue
+          await client.renameAlbumChat(item.peer, item.after)
+          changed.push(item)
+        }
+        if (editableFolder) await editFolder(editableFolder.id, parentId, name, account, subgroupTitles)
+        else if (editableGroup) {
+          await editTelegramSubgroup(account, editableGroup, {
+            ...editableGroup, albumId: parentId!, name, title: remote.get(editableGroup.peer.chatId)!.after,
+          })
+        } else await moveAlbumPath(account, editablePath, nextPath)
+      } catch (reason) {
+        const rollback = await Promise.allSettled(changed.reverse().map(item => client.renameAlbumChat(item.peer, item.before)))
+        setArchiveRevision(value => value + 1)
+        if (rollback.some(result => result.status === 'rejected')) {
+          throw new TelegramError('Telegram applied part of this update. Refresh the album list to see the current names.')
+        }
+        throw reason
+      }
+      setArchivedChats(current => current.map(chat => {
+        const edited = remote.get(chat.chatId)
+        return edited ? { ...chat, title: edited.after } : chat
+      }))
+      const index = await refreshOrganization(account)
+      if (!editableFolder && !editableGroup) {
+        const absolutePath = archiveChat ? nextPath.slice(0, -1) : nextPath
+        let anchor: { id: string | null; depth: number } = { id: null, depth: 0 }
+        for (const [id, path] of folderSegments(index.folders)) {
+          if (path.length > anchor.depth && isAlbumPath(path.map(albumLabel), absolutePath)) anchor = { id, depth: path.length }
+        }
+        const route: AlbumRoute = {
+          kind: 'archive', albumId: anchor.id, path: absolutePath.slice(anchor.depth), chatId: archiveChat?.chatId,
+        }
+        recordAlbumRoute(account, route, true)
+        setRouteToOpen(route)
+      } else if (editableGroup) setAlbumId(parentId)
+      setAlbumChange(undefined)
+      setNotice(destination ? 'Album moved.' : 'Album renamed.')
+    })
+  }
+
+  function moveSelectedImages(target: AlbumDestination) {
+    const client = session.current
+    if (!client || !selectedImages.length) return
+    const account = client.accountId
+    const selected = selectedImages.map(withMetadata)
+    void run('Preparing the destination album…', 'Could not move the selected images. Check both albums before retrying.', async () => {
+      let peer = target.peer
+      let folderId = target.folderId ?? null
+      if (!peer) {
+        const folder = await ensureTelegramAlbumPath(account, target.path)
+        folderId = folder.id
+        const photoChat = await setUpAlbumPhotos(client, folder.id, target.path)
+          .finally(() => refreshOrganization(account))
+        peer = photoChat.peer
+      }
+      const changedChats = new Set([peer.chatId])
+      let moved = 0
+      try {
+        for (const file of selected) {
+          if (file.source?.chatId === peer.chatId) throw new TelegramError('Choose a different Telegram album.')
+          setBusy(`Moving image ${moved + 1} of ${selected.length}…`)
+          let copy = await readImageCopy(account, file.id, peer.chatId)
+          if (copy === null) {
+            copy = await client.findAlbumImageCopy(file, peer)
+            if (!copy) throw new TelegramError('A previous copy could not be confirmed. Check both albums in Telegram before moving this image again.')
+            await rememberImageCopy(account, file.id, peer.chatId, { id: copy.id, messageId: copy.messageId })
+          } else if (!copy) {
+            const destination = peer
+            let claimed = false
+            try {
+              copy = await client.copyAlbumImage(file, destination, async () => {
+                await claimImageCopy(account, file.id, destination.chatId)
+                claimed = true
+              })
+            } catch (reason) {
+              if (claimed && groupCreationRejected(reason) && !isDuplicateUpload(reason)) {
+                await clearImageCopy(account, file.id, destination.chatId)
+              }
+              throw reason
+            }
+            await rememberImageCopy(account, file.id, peer.chatId, { id: copy.id, messageId: copy.messageId })
+          }
+          await client.verifyAlbumImageCopy(file, peer, copy.messageId)
+          await updateTelegramMetadata(account, [copy.id], folderId, record => ({
+            ...record, folderId, favorite: file.favorite, tags: file.tags,
+          }))
+          await client.deleteImages([file], () => {
+            moved++
+            if (file.source) changedChats.add(file.source.chatId)
+            setFiles(current => current.filter(item => item.id !== file.id))
+            setBatch(current => current && new Set([...current].filter(id => id !== file.id)))
+          })
+          await finishImageMove(account, file.id, peer.chatId)
+        }
+        setBatch(undefined)
+        setAlbumChange(undefined)
+        setNotice(`Moved ${moved} ${moved === 1 ? 'image' : 'images'} to ${target.label}.`)
+      } catch (reason) {
+        if (isExpiredTelegramSession(reason)) throw reason
+        const detail = rpcFailure(reason, 'Check the source and destination albums before retrying.')
+        throw new TelegramError(`Moved ${moved} of ${selected.length} images. ${detail}`)
+      } finally {
+        if (session.current === client) refreshPhotoCounts(changedChats)
+      }
+    })
+  }
   const currentPhotoCount = currentChat && photoCounts.get(currentChat.chatId)
   const libraryLinks = [
     { label: 'Albums', shortcut: 'Open albums', icon: FolderOpen, current: sourceId !== '', open: () => openAlbums(null) },
@@ -1257,10 +1441,16 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       </div>
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
-    {error && !selected && !creatingAlbum && !confirmDelete && !imagesToDelete && <p className="error banner saved-feedback" role="alert">{error}</p>}
+    {error && !selected && !creatingAlbum && !confirmDelete && !imagesToDelete && !albumChange && <p className="error banner saved-feedback" role="alert">{error}</p>}
     {coverKey && <section className="album-management-panel" aria-label="Manage album">
       <h2>Manage album</h2>
       <div className="saved-actions">
+        {editablePath.length > 0 && <>
+          <button className="button" type="button" disabled={navigationDisabled}
+            onClick={() => { setError(''); setAlbumChange('rename') }}>Rename album</button>
+          <button className="button" type="button" disabled={navigationDisabled}
+            onClick={() => { setError(''); setAlbumChange('move') }}>Move album</button>
+        </>}
         <button className="button" type="button" disabled={Boolean(busy || queue)} onClick={() => coverPicker.current?.click()}>
           <ImagePlus size={18} aria-hidden="true" /> {cover ? 'Change cover' : 'Add cover'}
         </button>
@@ -1397,6 +1587,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           {layoutControl}
         </div>
         {imageBatch && <ImageSelectionActions telegram count={selectedImages.length} busy={Boolean(busy)}
+          onMove={() => { setError(''); setAlbumChange('images') }}
           onDelete={() => askToDeleteImages(selectedImages)} onDone={() => setBatch(undefined)}
           zip={<BatchDownload files={selectedImages} session={client} disabled={Boolean(busy)} zipOnly />} />}
         {batch && !imageBatch && <BatchActions count={batch.size} hasVisibleFiles={visible.length > 0} paths={paths} busy={Boolean(busy)}
@@ -1428,6 +1619,19 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {creatingAlbum && <FolderForm parentName={newAlbumParent} busy={Boolean(busy)} error={error} onCreate={createAlbum}
       onClose={() => { if (!pending.current) { setCreatingAlbum(false); setError('') } }} />}
+    {albumChange === 'rename' && <AlbumChangeDialog title="Rename album" action="Save name" name={editableFolder?.name ?? editableGroup?.name ?? editablePath.at(-1)}
+      busy={Boolean(busy)} error={error} onSave={name => changeAlbum(name)} onClose={closeAlbumChange} />}
+    {albumChange === 'move' && <AlbumChangeDialog title="Move album" action="Move album" destinations={albumMoveDestinations}
+      busy={Boolean(busy)} error={error} onClose={closeAlbumChange} onSave={id => {
+        const target = albumMoveDestinations.find(item => item.id === id)
+        if (target) changeAlbum(editableFolder?.name ?? editableGroup?.name ?? editablePath.at(-1)!, target)
+      }} />}
+    {albumChange === 'images' && <AlbumChangeDialog title="Move selected images" action="Move images" destinations={imageMoveDestinations}
+      message="Telegram copies each image to the destination. Limitless removes an original after verifying its copy."
+      busy={Boolean(busy)} error={error} onClose={closeAlbumChange} onSave={id => {
+        const target = imageMoveDestinations.find(item => item.id === id)
+        if (target) moveSelectedImages(target)
+      }} />}
     {confirmDelete && coverKey && <Modal title={`Move ${currentAlbum} to Deleted albums?`}
       onClose={() => { if (!pending.current) { setConfirmDelete(false); setError('') } }}>
       <div className="dialog-body">

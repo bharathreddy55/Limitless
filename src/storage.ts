@@ -1,4 +1,5 @@
-import { makeFolder, sampleFiles, sampleFolders, type Folder, type Library, type LibraryFile, type Theme } from './library'
+import { folderSegments, makeFolder, sampleFiles, sampleFolders, type Folder, type Library, type LibraryFile, type Theme } from './library'
+import { albumLabel } from './telegram/album-title'
 
 const stores = ['files', 'folders', 'preferences'] as const
 type Store = typeof stores[number]
@@ -163,9 +164,85 @@ async function write(store: Store, operation: (store: IDBObjectStore) => void) {
 
 export const addFiles = (files: LibraryFile[]) => write('files', (store) => files.forEach((file) => store.add(file)))
 export const putFile = (file: LibraryFile) => write('files', (store) => store.put(file))
+export async function moveLocalFiles(ids: string[], folderId: string) {
+  const db = await openDatabase()
+  const tx = db.transaction(['files', 'folders'], 'readwrite')
+  const done = committed(tx)
+  const files = tx.objectStore('files')
+  const folder = tx.objectStore('folders').getKey(folderId)
+  const moved = new Map<string, LibraryFile>()
+  folder.onsuccess = () => {
+    if (!folder.result) return
+    for (const id of new Set(ids)) {
+      const record = files.get(id)
+      record.onsuccess = () => {
+        if (!record.result) return
+        const file: LibraryFile = { ...record.result, folderId }
+        files.put(file)
+        moved.set(id, file)
+      }
+    }
+  }
+  await done
+  if (!folder.result) throw new Error('The destination album is unavailable.')
+  return moved
+}
 export const removeFiles = (ids: string[]) => write('files', store => ids.forEach(id => store.delete(id)))
 export const removeFile = (id: string) => removeFiles([id])
 const albumNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+export function albumEditError(folders: Folder[], id: string, parentId: string | null, name: string) {
+  if (!name || name.length > 64) return 'Enter an album name of 1 to 64 characters.'
+  if (!folders.some(folder => folder.id === id)) return 'This album is unavailable.'
+  if (parentId && !folders.some(folder => folder.id === parentId)) return 'The destination album is unavailable.'
+  const byId = new Map(folders.map(folder => [folder.id, folder]))
+  const visited = new Set([id])
+  for (let parent = parentId; parent; parent = byId.get(parent)?.parentId ?? null) {
+    if (visited.has(parent)) return 'Choose a destination outside this album and its descendants.'
+    visited.add(parent)
+  }
+  if (folders.some(folder => folder.id !== id && (folder.parentId ?? null) === parentId
+    && albumNameOrder.compare(folder.name, name) === 0)) return 'An album with that name already exists here.'
+}
+
+export async function editFolder(id: string, parentId: string | null, name: string, account?: number,
+  subgroupTitles: ReadonlyMap<string, string> = new Map()) {
+  const db = await openDatabase()
+  const tx = db.transaction(account === undefined ? ['folders'] : ['telegramFolders', 'preferences'], 'readwrite')
+  const done = committed(tx)
+  const store = tx.objectStore(account === undefined ? 'folders' : 'telegramFolders')
+  const rows = account === undefined ? store.getAll() : store.index('account').getAll(account)
+  let updated: Folder | undefined
+  let error: string | undefined
+  rows.onsuccess = () => {
+    const folders: Folder[] = account === undefined ? rows.result : rows.result.map((row: AccountFolder) => row.folder)
+    error = albumEditError(folders, id, parentId, name)
+    if (error) return
+    updated = { ...folders.find(folder => folder.id === id)!, name, parentId }
+    if (account === undefined) {
+      store.put(updated)
+      return
+    }
+    const paths = folderSegments(folders)
+    const before = paths.get(id)!.map(albumLabel)
+    const after = [...(paths.get(parentId ?? '') ?? []), name].map(albumLabel)
+    const prefs = tx.objectStore('preferences')
+    rewriteAlbumPaths(prefs, account, before, after)
+    if (subgroupTitles.size) {
+      const groups = prefs.getAll(range(subgroupPrefix(account)))
+      groups.onsuccess = () => {
+        for (const group of groups.result as TelegramSubgroup[]) {
+          const title = subgroupTitles.get(group.id)
+          if (title && 'peer' in group) prefs.put({ ...group, title }, subgroupKey(account, group))
+        }
+      }
+    }
+    store.put({ account, id, folder: updated } satisfies AccountFolder)
+  }
+  await done
+  if (!updated) throw new Error(error)
+  return updated
+}
 
 export async function addFolder(folder: Folder) {
   const db = await openDatabase()
@@ -275,6 +352,74 @@ export function saveTelegramCover(account: number, key: string, image?: string) 
 export type DeletedTelegramAlbum = { key: string; label: string }
 const deletedAlbumPrefix = (account: number) => `telegram-deleted-album:${account}:`
 
+function rewriteAlbumPaths(prefs: IDBObjectStore, account: number, before: string[], after: string[]) {
+  if (albumPathCoverKey(before) === albumPathCoverKey(after)) return
+  for (const prefix of [albumCoverPrefix(account), deletedAlbumPrefix(account)]) {
+    const rows = prefs.getAll(range(prefix + 'path:'))
+    rows.onsuccess = () => {
+      for (const record of rows.result as (AlbumCover | DeletedTelegramAlbum)[]) {
+        const path: string[] = JSON.parse(record.key.slice(5))
+        if (!before.every((part, index) => path[index] === part)) continue
+        const next = [...after, ...path.slice(before.length)]
+        const key = albumPathCoverKey(next)
+        prefs.delete(prefix + record.key)
+        prefs.put('label' in record ? { key, label: next.join(' / ') } : { ...record, key }, prefix + key)
+      }
+    }
+  }
+}
+
+export async function moveAlbumPath(account: number, before: string[], after: string[]) {
+  return write('preferences', prefs => rewriteAlbumPaths(prefs, account, before, after))
+}
+
+export async function ensureTelegramAlbumPath(account: number, path: string[]) {
+  const index = await readTelegramIndex(account)
+  const paths = folderSegments(index.folders)
+  const target = albumPathCoverKey(path.map(albumLabel))
+  const existing = index.folders.find(folder => albumPathCoverKey(paths.get(folder.id)!.map(albumLabel)) === target)
+  if (existing) return existing
+  const created = await createTelegramAlbum(account, null, path.slice(0, -1), path.at(-1)!)
+  if (created.length) return created.at(-1)!
+  const refreshed = await readTelegramIndex(account)
+  const updatedPaths = folderSegments(refreshed.folders)
+  const resolved = refreshed.folders.find(folder => albumPathCoverKey(updatedPaths.get(folder.id)!.map(albumLabel)) === target)
+  if (!resolved) throw new Error('Could not open the destination album.')
+  return resolved
+}
+
+type ImageCopy = { id: string; messageId: number }
+const imageCopyKey = (account: number, source: string, destination: number) =>
+  `telegram-image-move:${account}:${destination}:${source}`
+
+export async function readImageCopy(account: number, source: string, destination: number) {
+  const db = await openDatabase()
+  const tx = db.transaction('preferences')
+  const done = committed(tx)
+  const row = tx.objectStore('preferences').get(imageCopyKey(account, source, destination))
+  await done
+  return row.result as ImageCopy | null | undefined
+}
+
+export function claimImageCopy(account: number, source: string, destination: number) {
+  return write('preferences', prefs => prefs.add(null, imageCopyKey(account, source, destination)))
+}
+
+export function clearImageCopy(account: number, source: string, destination: number) {
+  return write('preferences', prefs => prefs.delete(imageCopyKey(account, source, destination)))
+}
+
+export async function rememberImageCopy(account: number, source: string, destination: number, copy: ImageCopy) {
+  return write('preferences', prefs => prefs.put(copy, imageCopyKey(account, source, destination)))
+}
+
+export async function finishImageMove(account: number, source: string, destination: number) {
+  return write('preferences', prefs => {
+    prefs.delete(source)
+    prefs.delete(imageCopyKey(account, source, destination))
+  })
+}
+
 export function setTelegramAlbumDeleted(account: number, album: DeletedTelegramAlbum, deleted: boolean) {
   return write('preferences', store => {
     const key = deletedAlbumPrefix(account) + album.key
@@ -319,6 +464,27 @@ export async function replaceTelegramSubgroup(account: number, before: TelegramS
   }
   await done
   return replaced
+}
+
+export async function editTelegramSubgroup(account: number, before: TelegramSubgroup, next: TelegramSubgroup) {
+  const db = await openDatabase()
+  const tx = db.transaction(['telegramFolders', 'preferences'], 'readwrite')
+  const done = committed(tx)
+  const store = tx.objectStore('preferences')
+  const from = subgroupKey(account, before)
+  const to = subgroupKey(account, next)
+  const existing = store.get(from)
+  const collision = store.get(to)
+  const parent = tx.objectStore('telegramFolders').getKey([account, next.albumId])
+  let changed = false
+  parent.onsuccess = () => {
+    if (!parent.result || existing.result?.id !== before.id || (from !== to && collision.result)) return
+    if (from !== to) store.delete(from)
+    store.put(next, to)
+    changed = true
+  }
+  await done
+  if (!changed) throw new Error('The destination or subgroup changed. Refresh and try again.')
 }
 
 export async function updateTelegramMetadata(account: number, ids: string[], defaultFolderId: string | null,
@@ -437,7 +603,7 @@ export async function restoreTelegramIndex(account: number, backup: TelegramInde
     for (const record of backup.metadata) {
       if (metadataIds.has(record.id)) continue
       const location = telegramMessageLocation(account, record.id)
-      if (!location || (location.chatId !== null && !chatIds.has(location.chatId))) continue
+      if (!location) continue
       prefs.add({ ...record, folderId: record.folderId ? remap.get(record.folderId)! : null }, record.id)
       importedCount++
     }

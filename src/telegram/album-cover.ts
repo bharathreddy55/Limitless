@@ -9,16 +9,14 @@ export async function makeAlbumCover(file: File) {
   })
   try {
     const canvas = document.createElement('canvas')
-    canvas.width = 768
-    canvas.height = 432
+    const scale = Math.min(1, 768 / Math.max(image.width, image.height))
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
     const context = canvas.getContext('2d')
     if (!context) throw new TelegramError('This browser could not prepare the cover image.')
-    const scale = Math.max(canvas.width / image.width, canvas.height / image.height)
-    const width = image.width * scale
-    const height = image.height * scale
     context.fillStyle = '#f8fafc'
     context.fillRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
     return canvas.toDataURL('image/jpeg', .86)
   } finally {
     image.close()
