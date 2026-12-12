@@ -7,7 +7,7 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 | Platform | Access |
 | --- | --- |
 | Web | [Open the Limitless web app](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) · Protected Preview for invited testers |
-| Android | [Download Limitless Android Beta 12 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v12/limitless-beta-12.apk) · [Installation and setup](#run-the-android-app) |
+| Android | [Download Limitless Android Beta 13 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v13/limitless-beta-13.apk) · [Installation and setup](#run-the-android-app) |
 | iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
 
 The Android download is a signed beta build for Android 7 or later. The iOS project can be installed from Xcode on a device signed by your Apple team.
@@ -35,7 +35,7 @@ The local development server provides a [Telegram test lab](TELEGRAM_TEST.md) an
 
 ### Run the Android app
 
-Install the APK from the link above. Beta 12 includes the current album tools and layouts, nested albums, photo previews and timelines, linked search, batch downloads, and encrypted organization backup. Use the bottom navigation on a phone to reach **Albums**, **Saved**, **Search**, or **On device**. Android Back closes an open preview or dialog first. Use **Open PDF** to send a PDF to an installed Android viewer.
+Install the APK from the link above. Beta 13 includes the current album tools and layouts, nested albums, photo and video uploads, photo previews and timelines, linked search, batch downloads, and encrypted organization backup. Use the bottom navigation on a phone to reach **Albums**, **Saved**, **Search**, or **On device**. Android Back closes an open preview or dialog first. Use **Open PDF** to send a PDF to an installed Android viewer.
 
 Use Android Studio with SDK 36 and Java 21. From the project root, run `npm run android:sync`. Build the debug APK from the `android` directory with `.\gradlew.bat :app:assembleDebug` on Windows, or open that directory in Android Studio and build the `app` module. The output is `android/app/build/outputs/apk/debug/app-debug.apk` for `app.limitless.mobile`.
 
@@ -125,7 +125,7 @@ New Limitless albums appear immediately, even while empty, and are included in y
 
 Open an album and then a subgroup from **Telegram albums**. Once inside a chat, the **Telegram chat** menu lets you switch chats directly. In Telegram, open **Archived Chats** and find the group by title to manage its files. If you change the group’s files in Telegram, refresh the subgroup in Limitless. You can also use **Open in Telegram** in a subgroup file’s details. The album-to-chat links are stored in the current browser profile for your Telegram account.
 
-Choose **Add photos** inside an album at any level. Review the photos and filenames before sending. Limitless sets up one private chat in Telegram’s **Archived Chats** for the album on its first send, then reuses it. Uploaded photos appear inside that album. Include the chat link when moving your organization to another device with an organization backup.
+Choose **Add photos or videos** inside an album at any level. You can send either type or mix both in the same batch. Review the filenames before sending. Limitless uses the album’s existing Telegram chat or sets up a private one in **Archived Chats** on the first send. Include the chat link when moving your organization to another device with an organization backup.
 
 Use **Search linked chats** to find filenames in Saved Messages and all linked subgroups. Each result shows its Telegram chat. If you need earlier files, select **Search older pages** and open any result for download or organization.
 

@@ -80,12 +80,26 @@ const imageTypesByExtension: Record<string, string> = {
   heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml',
 }
 
+const videoTypesByExtension: Record<string, string> = {
+  mp4: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
+  m4v: 'video/x-m4v', mkv: 'video/x-matroska', avi: 'video/x-msvideo',
+  '3gp': 'video/3gpp', '3g2': 'video/3gpp2', mpg: 'video/mpeg', mpeg: 'video/mpeg',
+}
+
 export function photoMime(name: string, type: string | undefined) {
   const mime = type?.split(';', 1)[0].trim().toLowerCase()
   if (mime?.startsWith('image/')) return mime
   if (mime && mime !== 'application/octet-stream') return undefined
   const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase()
   return extension && Object.hasOwn(imageTypesByExtension, extension) ? imageTypesByExtension[extension] : undefined
+}
+
+export function videoMime(name: string, type: string | undefined) {
+  const mime = type?.split(';', 1)[0].trim().toLowerCase()
+  if (mime?.startsWith('video/')) return mime
+  if (mime && mime !== 'application/octet-stream') return undefined
+  const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase()
+  return extension && Object.hasOwn(videoTypesByExtension, extension) ? videoTypesByExtension[extension] : undefined
 }
 
 export function canPreviewImage(file: DisplayFile) {
@@ -96,7 +110,7 @@ export function canPreviewImage(file: DisplayFile) {
 export function fileKind(file: DisplayFile) {
   const mime = 'content' in file ? file.content.type : file.mime
   if (photoMime(file.name, mime)) return 'image'
-  if (/^video\/(mp4|webm|ogg|quicktime|x-m4v)$/.test(mime)) return 'video'
+  if (videoMime(file.name, mime)) return 'video'
   if (mime === 'application/pdf') return 'pdf'
   if (mime === 'text/csv' || /\.csv$/i.test(file.name)) return 'sheet'
   if (mime.startsWith('text/')) return 'text'

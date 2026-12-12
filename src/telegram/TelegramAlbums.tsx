@@ -195,7 +195,7 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, photo
     {!archiveStatus && !finding && !childSearch && (nested || origin === 'All') && !showingPhotos && cards.length === 0 && subgroups.length === 0 && <div className="empty telegram-album-empty">
       <span className="empty-icon"><FolderOpen size={23} aria-hidden="true" /></span>
       <h2>{nested ? 'This album is empty' : 'No Telegram albums yet'}</h2>
-      <p>{archivePath.length ? 'Refresh to check for album changes.' : album ? 'Choose Add photos to put the first photos here.' : 'Choose New album to get started.'}</p>
+      <p>{archivePath.length ? 'Refresh to check for album changes.' : album ? 'Choose Add photos or videos to upload to this album.' : 'Choose New album to get started.'}</p>
     </div>}
 
     {album && visibleSubgroups.length > 0 && <section aria-labelledby="telegram-subgroups-heading">
