@@ -258,9 +258,29 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await desktop.getByLabel('Album name').fill('Videos only')
         await desktop.getByRole('button', { name: 'Create album', exact: true }).click()
         await desktop.getByRole('heading', { name: 'Videos only', exact: true }).waitFor()
-        await desktop.locator('input[type=file][multiple]').setInputFiles(Array.from({ length: 40 }, (_, index) => ({
+        const clip = await desktop.evaluate(async () => {
+          const canvas = document.createElement('canvas')
+          canvas.width = canvas.height = 32
+          const painter = canvas.getContext('2d')
+          const stream = canvas.captureStream(24)
+          const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
+          const data = new Promise(resolve => recorder.addEventListener('dataavailable', event => resolve(event.data), { once: true }))
+          recorder.start()
+          let frame = 0
+          const draw = setInterval(() => {
+            painter.fillStyle = frame++ % 2 ? 'blue' : 'green'
+            painter.fillRect(0, 0, 32, 32)
+          }, 45)
+          setTimeout(() => { clearInterval(draw); recorder.stop() }, 450)
+          const blob = await data
+          stream.getTracks().forEach(track => track.stop())
+          return Array.from(new Uint8Array(await blob.arrayBuffer()))
+        })
+        const sampleVideos = Array.from({ length: 39 }, (_, index) => ({
           name: `Clip ${index + 1}.mp4`, mimeType: 'video/mp4', buffer: Buffer.from('fixture'),
-        })))
+        }))
+        sampleVideos.push({ name: 'Hover.webm', mimeType: 'video/webm', buffer: Buffer.from(clip) })
+        await desktop.locator('input[type=file][multiple]').setInputFiles(sampleVideos)
         await layoutButton.click()
         await photoLayout.getByRole('button', { name: '6 × 6 (36 at a time)', exact: true }).click()
         const videoGrid = albumImages.locator('.media-grid')
@@ -272,6 +292,21 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.equal(allVideos.length, 40)
         assert.deepEqual(allVideos.slice(0, 36), firstBatch)
         assert.equal(await loadMore.count(), 0)
+        await desktop.setViewportSize({ width: 1280, height: 800 })
+        await desktop.emulateMedia({ reducedMotion: 'no-preference' })
+        const hoverTile = videoGrid.getByRole('button', { name: 'Open Hover.webm', exact: true })
+        assert.equal(await videoGrid.locator('video').count(), 0)
+        await hoverTile.hover()
+        const hoverPreview = hoverTile.locator('video.is-playing')
+        await hoverPreview.waitFor()
+        assert.ok(await hoverPreview.evaluate(video => video.muted && !video.paused && video.playsInline))
+        assert.notEqual(await hoverTile.evaluate(tile => getComputedStyle(tile).translate), 'none')
+        await desktop.getByRole('heading', { name: 'Videos only', exact: true }).hover()
+        await hoverTile.locator('video').waitFor({ state: 'detached' })
+        await desktop.emulateMedia({ reducedMotion: 'reduce' })
+        await hoverTile.hover()
+        assert.equal(await hoverTile.evaluate(tile => tile.parentElement.classList.contains('video-hovered')), false)
+        await desktop.emulateMedia({ reducedMotion: 'no-preference' })
         await desktop.locator('input[type=file][multiple]').setInputFiles({ name: 'Album photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('fixture') })
         await videoGrid.getByRole('button', { name: 'Open Album photo.jpg', exact: true }).waitFor()
         assert.equal(await videoGrid.locator('.video-tile').count(), 39)

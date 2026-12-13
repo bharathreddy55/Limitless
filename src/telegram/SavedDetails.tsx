@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Download, FileImage, FolderInput, Heart, Trash2 } from 'lucide-react'
 import { DeviceFileActions, FileBadge, Modal, PhotoFrame, PhotoTimeline, PreviewArrows, handlePreviewArrows, useObjectUrl } from '../components'
+import { VideoHoverPreview } from '../Gallery'
 import { exportDeviceFile, isAndroidApp, isNativeApp } from '../native-device'
 import { sha256 } from '../checksum'
 import { canPreviewImage, displaySize, fileKind, folderPaths, formatDate, formatSize, type Folder } from '../library'
@@ -8,6 +9,19 @@ import { describeFailure } from './connection'
 import { downloadLimit, previewLimit, type ResumableDownload, type SavedFile, type SavedSession } from './saved-client'
 
 const pausedDownload = new DOMException('Download paused', 'AbortError')
+
+export function SavedVideoHover({ file, session }: { file: SavedFile; session: SavedSession }) {
+  const [content, setContent] = useState<Blob>()
+  useEffect(() => {
+    if ((file.bytes ?? 0) > previewLimit) return
+    const controller = new AbortController()
+    void session.download(file, previewLimit, controller.signal).then(blob => {
+      if (!controller.signal.aborted) setContent(blob)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [file.media, file.id, session]) // A metadata edit does not change the video.
+  return content && <VideoHoverPreview content={content} />
+}
 
 export function SavedThumbnail({ file, session }: { file: SavedFile; session: SavedSession }) {
   const anchor = useRef<HTMLSpanElement>(null)

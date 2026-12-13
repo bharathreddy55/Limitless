@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, Film, Folder, Heart, ImageOff } from 'lucide-react'
-import { FileBadge, PhotoThumbnail } from './components'
+import { FileBadge, PhotoThumbnail, useObjectUrl } from './components'
 import { displaySize, fileKind, folderPaths, formatDate, type DisplayFile, type Folder as LibraryFolder, type LibraryFile } from './library'
 
 function dayStart(time: number) {
@@ -20,11 +20,25 @@ const mediaLayouts = [
   { id: 'names', label: 'Names only', pageSize: 0 },
 ] as const
 
-export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderToolbar, busy, flat = false, selection, albumLayouts = false, showEmptyLayout = false, viewKey, loadOlderMedia, loadOlderFiles }: {
+export function VideoHoverPreview({ content }: { content: Blob }) {
+  const url = useObjectUrl(content)
+  const player = useRef<HTMLVideoElement>(null)
+  const [playing, setPlaying] = useState(false)
+  useEffect(() => {
+    const video = player.current
+    return () => video?.pause()
+  }, [url])
+  return url && <video ref={player} className={`video-hover-preview${playing ? ' is-playing' : ''}`} src={url}
+    muted autoPlay playsInline loop aria-hidden="true" tabIndex={-1}
+    onPlaying={() => setPlaying(true)} onError={() => setPlaying(false)} />
+}
+
+export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite, renderThumbnail, renderVideoHover, renderToolbar, busy, flat = false, selection, albumLayouts = false, showEmptyLayout = false, viewKey, loadOlderMedia, loadOlderFiles }: {
   files: T[]
   onOpen: (file: T) => void
   onFavorite: (file: T) => void
   renderThumbnail?: (file: T) => ReactNode
+  renderVideoHover?: (file: T) => ReactNode
   renderToolbar?: (layoutControl: ReactNode) => ReactNode
   busy: boolean
   flat?: boolean
@@ -36,6 +50,8 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   loadOlderFiles?: () => void
 }) {
   const [layout, setLayout] = useState<(typeof mediaLayouts)[number]>(mediaLayouts[0])
+  const [hoveredVideo, setHoveredVideo] = useState<string>()
+  const [previewVideo, setPreviewVideo] = useState<string>()
   const [layoutOpen, setLayoutOpen] = useState(false)
   const layoutControl = useRef<HTMLDivElement>(null)
   const layoutButton = useRef<HTMLButtonElement>(null)
@@ -46,6 +62,29 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   const limit = revealed && revealed.viewKey === viewKey ? revealed.count : layout.pageSize
   const shownMedia = inBatches ? files.slice(0, limit) : files
   const canLoadMore = inBatches ? files.length > shownMedia.length || Boolean(loadOlderMedia) : Boolean(loadOlderFiles)
+
+  useEffect(() => {
+    setHoveredVideo(undefined)
+    setPreviewVideo(undefined)
+  }, [viewKey, layout, selection])
+
+  useEffect(() => {
+    if (!hoveredVideo || busy) return
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    const stop = () => { setHoveredVideo(undefined); setPreviewVideo(undefined) }
+    const timer = window.setTimeout(() => {
+      if (!motion.matches && !document.hidden) setPreviewVideo(hoveredVideo)
+    }, 160)
+    window.addEventListener('blur', stop)
+    document.addEventListener('visibilitychange', stop)
+    motion.addEventListener('change', stop)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('blur', stop)
+      document.removeEventListener('visibilitychange', stop)
+      motion.removeEventListener('change', stop)
+    }
+  }, [hoveredVideo, busy])
 
   useEffect(() => {
     if (!layoutOpen) return
@@ -81,11 +120,22 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
 
   function renderTile(file: T, namesOnly = false) {
     const video = fileKind(file) === 'video'
-    return <article className={`media-tile${video ? ' video-tile' : ''}`} key={file.id}>
-      <button className="media-open" onClick={() => onOpen(file)} aria-label={`${selection ? 'Select' : 'Open'} ${file.name}`}
+    const hoverable = video && !namesOnly && !selection && !busy
+    const hovered = hoverable && hoveredVideo === file.id
+    const stopPreview = () => { setHoveredVideo(undefined); setPreviewVideo(undefined) }
+    return <article className={`media-tile${video ? ' video-tile' : ''}${hovered ? ' video-hovered' : ''}`} key={file.id}
+      onPointerEnter={hoverable ? event => {
+        if (event.pointerType === 'mouse' && !event.buttons && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          setHoveredVideo(file.id)
+        }
+      } : undefined}
+      onPointerLeave={hovered ? stopPreview : undefined}>
+      <button className="media-open" onClick={() => { if (hovered) stopPreview(); onOpen(file) }} aria-label={`${selection ? 'Select' : 'Open'} ${file.name}`}
         aria-pressed={selection?.has(file.id)} disabled={Boolean(selection) && busy} title={file.name}>
         {!namesOnly && (renderThumbnail ? renderThumbnail(file) : video ? <Film size={32} aria-hidden="true" />
           : 'content' in file ? <PhotoThumbnail file={file} /> : <ImageOff size={24} aria-hidden="true" />)}
+        {hovered && previewVideo === file.id && (renderVideoHover ? renderVideoHover(file)
+          : 'content' in file && <VideoHoverPreview content={file.content} />)}
         <span className="tile-name">{file.name}</span>
         {selection && <span className="saved-selection-mark" aria-hidden="true">{selection.has(file.id) ? '✓' : '○'}</span>}
       </button>

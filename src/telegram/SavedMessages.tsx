@@ -9,7 +9,7 @@ import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, c
   readAlbumCovers, updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
-import { SavedDetails, SavedThumbnail } from './SavedDetails'
+import { SavedDetails, SavedThumbnail, SavedVideoHover } from './SavedDetails'
 import { BatchDownload } from './BatchDownload'
 import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
 import { BatchActions, IndexBackup } from './SavedOrganization'
@@ -1613,6 +1613,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       onOpen={openFile} onFavorite={favorite} viewKey={JSON.stringify([albumId, sourceId, archiveChat?.chatId, archivePath, search, filter, tagFilter, Boolean(imageBatch)])}
       loadOlderMedia={offset ? fillMediaPage : undefined} loadOlderFiles={offset ? loadMore : undefined}
       renderThumbnail={file => <SavedThumbnail session={client} file={file} />}
+      renderVideoHover={file => <SavedVideoHover key={file.id} session={client} file={file} />}
       renderToolbar={layoutControl => <><section className="album-tools-panel" aria-label={albumView ? 'Album tools' : 'Saved Messages tools'}>
         <h2><SlidersHorizontal size={17} aria-hidden="true" /> {albumView ? 'Album tools' : 'Saved Messages tools'}</h2>
         <div className="saved-tools saved-filters">

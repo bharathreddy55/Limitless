@@ -148,6 +148,14 @@ h1, h2, p { margin: 0; }
 .album-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .media-open img { position: absolute; inset: 0; transition: scale 150ms ease; }
 .media-open:hover img { scale: 1.035; }
+.video-hover-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
+.video-hover-preview.is-playing { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .video-tile .media-open, .video-tile .tile-favorite { transition: translate var(--motion-quick) var(--ease-out), box-shadow var(--motion-quick) ease, opacity var(--motion-quick) ease; }
+  .video-hovered .media-open, .video-hovered .tile-favorite { translate: 0 -3px; }
+  .video-hovered .media-open { box-shadow: var(--shadow-soft); }
+  .video-hover-preview { transition: opacity var(--motion-quick) ease; }
+}
 .tile-name {
   position: absolute; inset: auto 0 0; padding: 1.6rem .67rem .55rem; color: #fff;
   background: linear-gradient(transparent, #1b142bcf); font-size: .8rem; font-weight: 630;
