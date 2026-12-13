@@ -403,7 +403,16 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
             async getPrimaryDcId() { return 2 }
             async call(request) {
               if (request._ === 'help.getConfig') return {testMode:false}
-              if (request._ === 'messages.getHistory') return {_: 'messages.messages', messages: []}
+              const chat = request.peer?.chatId ?? request.peer?.channelId ?? 'self'
+              if (request._ === 'messages.getHistory') {
+                const messages = (window.fixtureSent ?? []).filter(entry => entry.chat === chat && entry.message.id > request.minId)
+                  .map(entry => entry.message).reverse().slice(0, request.limit)
+                return {_: 'messages.messages', messages}
+              }
+              if (request._ === 'messages.getMessages' || request._ === 'channels.getMessages') {
+                return {_: 'messages.messages', messages: (window.fixtureSent ?? []).map(entry => entry.message)
+                  .filter(message => request.id.some(item => item.id === message.id))}
+              }
               if (request._ === 'upload.saveFilePart') {
                 window.fixtureParts ??= new Map()
                 const id = String(request.fileId)
@@ -413,24 +422,37 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
                 parts.calls = (parts.calls ?? 0) + 1
                 return true
               }
-              if (request._ === 'messages.sendMedia') {
+              if (request._ === 'messages.uploadMedia') {
                 const media = request.media
-                const chat = request.peer.chatId ?? request.peer.channelId ?? 'self'
                 const parts = window.fixtureParts.get(String(media.file.id))
-                if (!parts || parts.size !== media.file.parts) throw Error('Cannot send without acknowledged file parts')
+                if (!parts || parts.size !== media.file.parts) throw Error('Cannot prepare without acknowledged file parts')
+                const size = [...parts.values()].reduce((total, bytes) => total + bytes, 0)
+                const document = {
+                  _: 'document', id: media.file.id.add(1), accessHash: media.file.id, fileReference: new Uint8Array(),
+                  mimeType: media.mimeType, size, dcId: 2, attributes: media.attributes,
+                }
+                window.fixtureDocuments ??= new Map()
+                window.fixtureDocuments.set(String(document.id), { document, partCalls: parts.calls })
+                return { _: 'messageMediaDocument', document }
+              }
+              if (request._ === 'messages.sendMedia') {
+                const { document, partCalls } = window.fixtureDocuments.get(String(request.media.id.id))
                 if (chat !== 'self') {
                   window.uploadDestinations ??= []
-                  window.uploadDestinations.push({ chat, mime: media.mimeType, randomId: String(request.randomId), partCalls: parts.calls })
+                  window.uploadDestinations.push({ chat, mime: document.mimeType, randomId: String(request.randomId), partCalls, documentId: String(document.id) })
                   if (window.uploadDestinations.length === 1) throw Error('Fixture connection closed before confirmation')
                 }
-                const size = [...parts.values()].reduce((total, bytes) => total + bytes, 0)
+                window.fixtureSent ??= []
+                const id = window.fixtureMessageId = (window.fixtureMessageId ?? 500) + 1
+                const message = {
+                  _: 'message', id, date: 1730000000, out: true, message: request.message,
+                  peerId: chat === 'self' ? { _: 'peerUser', userId: 17 } : { _: 'peerChat', chatId: chat },
+                  media: { _: 'messageMediaDocument', document },
+                }
+                window.fixtureSent.push({ chat, message })
+                if (document.mimeType === 'image/png') throw Error('Fixture connection closed after Telegram stored the photo')
                 return {
-                  _: 'updateShortSentMessage', id: window.fixtureMessageId = (window.fixtureMessageId ?? 500) + 1,
-                  out: true, date: 1730000000,
-                  media: { _: 'messageMediaDocument', document: {
-                    _: 'document', id: media.file.id, accessHash: media.file.id, fileReference: new Uint8Array(),
-                    mimeType: media.mimeType, size, dcId: 2, attributes: media.attributes,
-                  } },
+                  _: 'updateShortSentMessage', id, out: true, date: 1730000000,
                 }
               }
               if (request._ === 'messages.getSearchCounters') {
@@ -694,7 +716,9 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.deepEqual(attempts.map(({ chat, mime }) => [chat, mime]), [[37, 'video/quicktime'], [37, 'video/quicktime'], [37, 'image/png']])
         assert.equal(attempts[1].partCalls, attempts[0].partCalls)
         assert.equal(attempts[1].randomId, attempts[0].randomId)
+        assert.equal(attempts[1].documentId, attempts[0].documentId)
         assert.notEqual(attempts[2].randomId, attempts[1].randomId)
+        assert.equal(await first.evaluate(() => window.fixtureSent.filter(entry => entry.chat === 37 && entry.message.media.document.mimeType === 'image/png').length), 1)
         await importedUpload.getByRole('button', { name: 'Done', exact: true }).click()
         assert.ok(await first.getByRole('group', { name: 'Workspace actions' }).getByText('Account', { exact: true }).isVisible())
         await addCover(1024, 384)

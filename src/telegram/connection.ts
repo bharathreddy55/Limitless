@@ -63,7 +63,8 @@ export function describeFailure(error: unknown, fallback: string, environment: T
     if (error.text === 'PHONE_CODE_INVALID') return 'Telegram rejected that sign-in code.'
     if (error.text === 'PHONE_CODE_EXPIRED') return 'That code expired. Start over to request another.'
     if (error.text === 'PASSWORD_HASH_INVALID') return 'Telegram rejected the two-step verification password.'
-    if (/^[A-Z]+(?:_[A-Z]+)*$/.test(error.text)) return `${server} returned ${error.text}.`
+    if (/^[A-Z][A-Z0-9_]{1,79}$/.test(error.text)) return `${server} returned ${error.text}.`
+    return `${fallback} Telegram error ${error.code}.`
   }
   return fallback
 }

@@ -51,53 +51,118 @@ export function isDuplicateUpload(error: unknown) {
 
 export class UploadConfirmationPending extends TelegramError {}
 
-export async function sendUploadedDocument(client: Pick<TelegramClient, 'call' | 'getMessages'>, file: File,
-  input: tl.TypeInputFile, peer: tl.TypeInputPeer, destinationId: number,
-  randomId: Long, caption: string, signal: AbortSignal) {
-  const result = await client.call({
-    _: 'messages.sendMedia', peer, randomId, message: caption,
-    media: {
-      _: 'inputMediaUploadedDocument', file: input, forceFile: true,
-      mimeType: file.type || 'application/octet-stream',
-      attributes: [{ _: 'documentAttributeFilename', fileName: file.name }],
-    },
+type UploadReceipt = {
+  document?: tl.RawDocument
+  lastMessageId?: number
+  messageId?: number
+  attempted?: boolean
+  accepted?: boolean
+}
+
+async function uploadHistory(client: Pick<TelegramClient, 'call'>, peer: tl.TypeInputPeer, signal: AbortSignal, minId: number, limit: number) {
+  const page = await client.call({
+    _: 'messages.getHistory', peer, offsetId: 0, offsetDate: 0, addOffset: 0, maxId: 0, minId, limit, hash: Long.ZERO,
   }, { abortSignal: signal })
+  return 'messages' in page ? page.messages : []
+}
+
+async function uploadMessage(client: Pick<TelegramClient, 'call'>, peer: tl.TypeInputPeer, messageId: number, signal: AbortSignal) {
+  const id: tl.TypeInputMessage[] = [{ _: 'inputMessageID', id: messageId }]
+  const options = { abortSignal: signal }
+  const page = peer._ === 'inputPeerChannel'
+    ? await client.call({ _: 'channels.getMessages', channel: { ...peer, _: 'inputChannel' }, id }, options)
+    : peer._ === 'inputPeerChannelFromMessage'
+      ? await client.call({ _: 'channels.getMessages', channel: { ...peer, _: 'inputChannelFromMessage' }, id }, options)
+      : await client.call({ _: 'messages.getMessages', id }, options)
+  return 'messages' in page ? page.messages.find(message => message.id === messageId) : undefined
+}
+
+export async function sendUploadedDocument(client: Pick<TelegramClient, 'call'>, file: File,
+  stage: () => Promise<tl.TypeInputFile>, peer: tl.TypeInputPeer, destinationId: number,
+  randomId: Long, caption: string, signal: AbortSignal, receipt: UploadReceipt) {
   function matches(raw: tl.TypeMessage): raw is tl.RawMessage {
     return raw._ === 'message' && getMarkedPeerId(raw.peerId) === destinationId && raw.message === caption &&
       raw.media?._ === 'messageMediaDocument' && raw.media.document?._ === 'document' &&
-      raw.media.document.size === file.size && raw.media.document.attributes.some(attribute =>
-        attribute._ === 'documentAttributeFilename' && attribute.fileName === file.name)
+      raw.media.document.id.eq(receipt.document!.id) && raw.media.document.size === file.size
   }
-  let confirmedId: number | undefined
-  if (result._ === 'updateShortSentMessage') {
-    confirmedId = result.id
-    const peerId: tl.TypePeer | undefined = peer._ === 'inputPeerSelf' ? { _: 'peerUser', userId: destinationId }
-      : peer._ === 'inputPeerChat' ? { _: 'peerChat', chatId: peer.chatId }
-      : peer._ === 'inputPeerChannel' || peer._ === 'inputPeerChannelFromMessage' ? { _: 'peerChannel', channelId: peer.channelId }
-      : peer._ === 'inputPeerUser' || peer._ === 'inputPeerUserFromMessage' ? { _: 'peerUser', userId: peer.userId } : undefined
-    if (peerId && result.media) {
-      const raw: tl.RawMessage = {
-        _: 'message', id: result.id, peerId, date: result.date, out: result.out, media: result.media, message: caption,
-      }
-      if (matches(raw)) return new Message(raw, new PeersIndex())
+
+  async function recover() {
+    if (receipt.messageId !== undefined) {
+      const raw = await uploadMessage(client, peer, receipt.messageId, signal).catch(() => undefined)
+      signal.throwIfAborted()
+      if (raw && matches(raw)) return new Message(raw, new PeersIndex())
     }
-  } else if (result._ === 'updates' || result._ === 'updatesCombined' || result._ === 'updateShort') {
+    const before = receipt.lastMessageId
+    if (before === undefined) return
+    const recent = await uploadHistory(client, peer, signal, before, PAGE_SIZE).catch(() => [])
+    signal.throwIfAborted()
+    const candidates = recent.filter(matches).filter(raw => raw.id > before)
+    if (candidates.length === 1) return new Message(candidates[0], new PeersIndex())
+  }
+
+  const pending = () => new UploadConfirmationPending('Telegram received the send request. The file is still awaiting verification.')
+  if (receipt.attempted && receipt.document) {
+    const message = await recover()
+    if (message) return message
+    if (receipt.accepted) throw pending()
+  }
+  if (!receipt.document) {
+    const prepared = await client.call({
+      _: 'messages.uploadMedia', peer,
+      media: {
+        _: 'inputMediaUploadedDocument', file: await stage(), forceFile: true,
+        mimeType: file.type || 'application/octet-stream',
+        attributes: [{ _: 'documentAttributeFilename', fileName: file.name }],
+      },
+    }, { abortSignal: signal })
+    if (prepared._ !== 'messageMediaDocument' || prepared.document?._ !== 'document' || prepared.document.size !== file.size) {
+      throw new TelegramError('Telegram returned an incomplete document when preparing this upload.')
+    }
+    receipt.document = prepared.document
+  }
+  if (!receipt.attempted) {
+    const recent = await uploadHistory(client, peer, signal, 0, 1).catch(() => undefined)
+    signal.throwIfAborted()
+    if (recent) receipt.lastMessageId = recent.reduce((latest, message) => Math.max(latest, message.id), 0)
+    receipt.attempted = true
+  }
+
+  const { id, accessHash, fileReference } = receipt.document
+  let result: tl.TypeUpdates
+  try {
+    result = await client.call({
+      _: 'messages.sendMedia', peer, randomId, message: caption,
+      media: { _: 'inputMediaDocument', id: { _: 'inputDocument', id, accessHash, fileReference } },
+    }, { abortSignal: signal })
+  } catch (reason) {
+    signal.throwIfAborted()
+    if (isExpiredTelegramSession(reason)) throw reason
+    if (isDuplicateUpload(reason)) receipt.accepted = true
+    if (!tl.RpcError.is(reason) || receipt.accepted) {
+      const message = await recover()
+      if (message) return message
+      if (receipt.accepted) throw pending()
+    }
+    if (tl.RpcError.is(reason) && /^FILE_REFERENCE(?:_\d+)?_(?:EXPIRED|INVALID)$/.test(reason.text)) receipt.document = undefined
+    throw reason
+  }
+
+  receipt.accepted = true
+  if (result._ === 'updateShortSentMessage') receipt.messageId = result.id
+  else if (result._ === 'updates' || result._ === 'updatesCombined' || result._ === 'updateShort') {
     const updates = result._ === 'updateShort' ? [result.update] : result.updates
     for (const update of updates) {
-      if (update._ === 'updateMessageID' && update.randomId.eq(randomId)) confirmedId = update.id
+      if (update._ === 'updateMessageID' && update.randomId.eq(randomId)) receipt.messageId = update.id
     }
     const candidates = updates.flatMap(update => (update._ === 'updateNewMessage' || update._ === 'updateNewChannelMessage') &&
-      (confirmedId === undefined || update.message.id === confirmedId) && matches(update.message) ? [update.message] : [])
+      (receipt.messageId === undefined || update.message.id === receipt.messageId) && matches(update.message) ? [update.message] : [])
     if (candidates.length === 1) {
       return new Message(candidates[0], result._ === 'updateShort' ? new PeersIndex() : PeersIndex.from(result))
     }
   }
-  if (confirmedId !== undefined) {
-    const [message] = await client.getMessages(peer, [confirmedId]).catch(() => [])
-    signal.throwIfAborted()
-    if (message && matches(message.raw)) return message
-  }
-  throw new UploadConfirmationPending('Telegram accepted the send request. Refresh this chat to check whether the file arrived.')
+  const message = await recover()
+  if (message) return message
+  throw pending()
 }
 
 function privateGroupPeer(chat: Chat): tl.RawInputPeerChannel | undefined {
@@ -276,6 +341,7 @@ export async function createSavedSession() {
   }, broker ? requestProductionCode : undefined)
   const { client } = connection
   const groupPeers = new Map<number, tl.RawInputPeerChannel>()
+  const coverReceipts = new Map<string, UploadReceipt>()
   const archivePeers = new Map<number, tl.TypeInputPeer | null>()
   const thumbnailCache = new Map<string, Blob>()
 
@@ -352,30 +418,33 @@ export async function createSavedSession() {
   }
 
   async function sendDocument(file: File, id: UploadId, source: FileSource, signal: AbortSignal,
-    { parts = stageDocument(file), progressCallback, caption = '' }: {
-      parts?: ReturnType<typeof stageDocument>; progressCallback?: UploadProgress; caption?: string
+    { parts = stageDocument(file), progressCallback, caption = '', receipt = {} }: {
+      parts?: ReturnType<typeof stageDocument>; progressCallback?: UploadProgress; caption?: string; receipt?: UploadReceipt
     } = {}) {
     const destination = await inputPeer(source)
     const peer = destination === 'self' ? { _: 'inputPeerSelf' } as const : destination
     const progress = progressCallback ?? (() => {})
-    let input: tl.TypeInputFile
-    try {
-      input = parts ? await parts.send(signal, progress)
-        : (await client.uploadFile({ file, abortSignal: signal, progressCallback })).inputFile
-    } catch (error) {
-      signal.throwIfAborted()
-      if (isExpiredTelegramSession(error) || tl.RpcError.is(error)) throw error
-      throw new TelegramError(describeFailure(error, 'Couldn’t upload the file bytes to Telegram. Retry to continue this transfer.', 'production'))
+    async function stage() {
+      try {
+        return parts ? await parts.send(signal, progress)
+          : (await client.uploadFile({ file, abortSignal: signal, progressCallback })).inputFile
+      } catch (error) {
+        signal.throwIfAborted()
+        if (isExpiredTelegramSession(error) || tl.RpcError.is(error)) throw error
+        throw new TelegramError(describeFailure(error, 'Couldn’t upload the file bytes to Telegram. Retry to continue this transfer.', 'production'))
+      }
     }
     signal.throwIfAborted()
     try {
-      return await sendUploadedDocument(client, file, input, peer, source?.chatId ?? connection.accountId,
-        Long.fromBits(id.low, id.high), caption, signal)
+      return await sendUploadedDocument(client, file, stage, peer, source?.chatId ?? connection.accountId,
+        Long.fromBits(id.low, id.high), caption, signal, receipt)
     } catch (error) {
       signal.throwIfAborted()
       if (isExpiredTelegramSession(error) || tl.RpcError.is(error)) throw error
       if (error instanceof TelegramError) throw error
-      throw new TelegramError(describeFailure(error, 'The file bytes uploaded, but Telegram’s send confirmation didn’t arrive. Retry the same transfer.', 'production'))
+      const fallback = receipt.attempted ? 'Telegram’s send confirmation didn’t arrive. Retry the same transfer.'
+        : 'Telegram couldn’t prepare the uploaded file for sending. Retry the same transfer.'
+      throw new TelegramError(describeFailure(error, fallback, 'production'))
     }
   }
 
@@ -475,9 +544,12 @@ export async function createSavedSession() {
       if (file.size > coverSizeLimit) throw new TelegramError('This cover is too large to sync.')
       const hex = operation.replaceAll('-', '')
       const id = { low: parseInt(hex.slice(0, 8), 16) | 0, high: parseInt(hex.slice(8, 16), 16) | 0 }
-      const message = await sendDocument(file, id, null, signal, { caption: coverCaption })
+      const receipt = coverReceipts.get(operation) ?? {}
+      coverReceipts.set(operation, receipt)
+      const message = await sendDocument(file, id, null, signal, { caption: coverCaption, receipt })
       const record = coverRecord(connection.accountId, message.raw)
       if (record?.name !== file.name) throw new TelegramError('Telegram did not confirm the album cover.')
+      coverReceipts.delete(operation)
       return record.id
     },
 
@@ -595,13 +667,14 @@ export async function createSavedSession() {
     createUpload(file: File, id: UploadId, source: FileSource): StagedUpload {
       const account = connection.accountId
       const parts = stageDocument(file)
+      const receipt: UploadReceipt = {}
       return {
         get uploaded() { return parts?.uploaded ?? 0 },
         reset() { parts?.reset() },
         async run(signal, onProgress) {
           if (connection.accountId !== account) throw new TelegramError('Reconnect the account that started this upload.')
           try {
-            const message = await sendDocument(file, id, source, signal, { parts, progressCallback: onProgress })
+            const message = await sendDocument(file, id, source, signal, { parts, progressCallback: onProgress, receipt })
             const confirmed = savedFile(account, message, source)
             if (!confirmed) throw new TelegramError('Telegram returned an unexpected message. Refresh the current chat before sending again.')
             return confirmed

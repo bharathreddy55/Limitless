@@ -1655,6 +1655,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           {['paused', 'failed', 'cancelled'].includes(job.state) && <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index)}>
             {uploaded ? 'Resume upload' : 'Retry same transfer'}
           </button>}
+          {job.state === 'uncertain' && <button className="button primary" disabled={Boolean(busy)} onClick={() => sendFiles(queue.index)}>Check upload</button>}
           {job.state === 'uncertain' && queue.index + 1 < queue.jobs.length &&
             <button className="button primary" disabled={Boolean(busy) || invalidUploadName} onClick={() => sendFiles(queue.index + 1)}>Continue with remaining files</button>}
           <button className="button" disabled={Boolean(busy)} onClick={() => {
