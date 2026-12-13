@@ -1,5 +1,5 @@
-import { InputMedia, Long, Photo, RawDocument, networkMiddlewares, tl, type Chat, type FileLocation, type Message } from '@mtcute/web'
-import { createConnection, TelegramError } from './connection'
+import { InputMedia, Long, Photo, RawDocument, networkMiddlewares, tl, type Chat, type FileLocation, type Message, type TelegramClient } from '@mtcute/web'
+import { createConnection, isExpiredTelegramSession, TelegramError } from './connection'
 import { deviceName, nativeDevice, isNativeApp } from '../native-device'
 import { fileKind, photoMime, type RemoteDisplayFile } from '../library'
 import type { TelegramChatAddress } from '../storage'
@@ -69,11 +69,52 @@ function isEncryptedIndexMessage(accountId: number, message: Message) {
 }
 
 function coverRecord(accountId: number, message: Message) {
+  const raw = message.raw
+  // Saved Messages responses need not include a full user object for the account itself.
+  if (raw._ !== 'message' || raw.peerId._ !== 'peerUser' || raw.peerId.userId !== accountId
+    || raw.message !== coverCaption || raw.media?._ !== 'messageMediaDocument') return
   const media = message.media
-  if (message.chat.id !== accountId || message.text !== coverCaption || !(media instanceof RawDocument)) return
+  if (!(media instanceof RawDocument)) return
   const name = media.fileName
   const match = name && coverFilePattern.exec(name)
   if (match && name) return { id: message.id, hash: match[1], operation: match[2], name, media }
+}
+
+export type SavedCoverRecord = NonNullable<ReturnType<typeof coverRecord>>
+
+export async function findSavedCoverRecords(client: Pick<TelegramClient, 'getHistory' | 'iterSearchMessages'>, account: number, signal: AbortSignal) {
+  const latest = new Map<string, SavedCoverRecord>()
+  const confirmed = new Map<string, SavedCoverRecord>()
+  function collect(message: Message) {
+    signal.throwIfAborted()
+    const record = coverRecord(account, message)
+    if (!record) return
+    if (record.id > (latest.get(record.hash)?.id ?? 0)) latest.set(record.hash, record)
+    if (record.id > (confirmed.get(record.operation)?.id ?? 0)) confirmed.set(record.operation, record)
+  }
+  const limit = 100
+  let page = await client.getHistory('self', { limit })
+  page.forEach(collect)
+  if (page.length === limit) {
+    try {
+      for await (const message of client.iterSearchMessages({
+        chatId: 'self', query: coverCaption, filter: { _: 'inputMessagesFilterDocument' },
+      })) collect(message)
+    } catch (reason) {
+      signal.throwIfAborted()
+      if (isExpiredTelegramSession(reason) || (tl.RpcError.is(reason) && reason.code === 420)) throw reason
+      // Cover writes can still sync when Telegram’s text search is unavailable.
+      while (page.length === limit && page.next) {
+        const offset = page.next
+        page = await client.getHistory('self', { limit, offset })
+        if (page.next && page.next.id >= offset.id) throw new TelegramError('Telegram didn’t advance through Saved Messages.')
+        page.forEach(collect)
+        signal.throwIfAborted()
+      }
+    }
+  }
+  signal.throwIfAborted()
+  return { latest, confirmed }
 }
 
 function savedFile(accountId: number, message: Message, source: FileSource): SavedFile | undefined {
@@ -315,27 +356,7 @@ export async function createSavedSession() {
       }
     },
 
-    async findCoverRecords(signal: AbortSignal) {
-      type Record = NonNullable<ReturnType<typeof coverRecord>>
-      const latest = new Map<string, Record>()
-      const confirmed = new Map<string, Record>()
-      const account = connection.accountId
-      function collect(message: Message) {
-        signal.throwIfAborted()
-        const record = coverRecord(account, message)
-        if (!record) return
-        if (record.id > (latest.get(record.hash)?.id ?? 0)) latest.set(record.hash, record)
-        if (record.id > (confirmed.get(record.operation)?.id ?? 0)) confirmed.set(record.operation, record)
-      }
-      const recent = await client.getHistory('self', { limit: PAGE_SIZE })
-      recent.forEach(collect)
-      // Recent writes can appear in history before Telegram indexes their captions.
-      for await (const message of client.iterSearchMessages({
-        chatId: 'self', query: coverCaption, filter: { _: 'inputMessagesFilterDocument' },
-      })) collect(message)
-      signal.throwIfAborted()
-      return { latest, confirmed }
-    },
+    findCoverRecords: (signal: AbortSignal) => findSavedCoverRecords(client, connection.accountId, signal),
 
     async publishCoverRecord(file: File, operation: string, signal: AbortSignal) {
       if (file.size > coverSizeLimit) throw new TelegramError('This cover is too large to sync.')

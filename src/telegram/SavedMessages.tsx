@@ -130,7 +130,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const mediaPicker = useRef<HTMLInputElement>(null)
   const coverPicker = useRef<HTMLInputElement>(null)
   const [covers, setCovers] = useState(new Map<string, string>())
-  const [coverSyncFailed, setCoverSyncFailed] = useState(false)
+  const [coverSyncFailure, setCoverSyncFailure] = useState('')
   const coverSyncTask = useRef<Promise<boolean>>(Promise.resolve(true))
   const coverSyncAbort = useRef<AbortController | undefined>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -390,18 +390,25 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       if (!alive.current || session.current !== client) return false
       const controller = new AbortController()
       coverSyncAbort.current = controller
+      const timeout = setTimeout(() => controller.abort(new DOMException('Cover sync timed out.', 'TimeoutError')), 120000)
+      let failure = ''
       try {
-        await syncAlbumCovers(client, AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]))
+        try {
+          await syncAlbumCovers(client, controller.signal)
+        } catch (reason) {
+          failure = rpcFailure(reason, 'Couldn’t sync album covers with Telegram.')
+        }
         const updated = await readAlbumCovers(client.accountId)
         if (alive.current && session.current === client) {
           setCovers(new Map(updated.map(({ key, image }) => [key, image])))
-          setCoverSyncFailed(false)
+          setCoverSyncFailure(failure)
         }
-        return true
+        return !failure
       } catch {
-        if (alive.current && session.current === client) setCoverSyncFailed(true)
+        if (alive.current && session.current === client) setCoverSyncFailure('Couldn’t read album covers from this device.')
         return false
       } finally {
+        clearTimeout(timeout)
         if (coverSyncAbort.current === controller) coverSyncAbort.current = undefined
       }
     })
@@ -525,7 +532,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
 
   function resetWorkspace() {
     coverSyncAbort.current?.abort()
-    setCoverSyncFailed(false)
+    setCoverSyncFailure('')
     forgetAlbumRoute()
     setRouteToOpen(undefined)
     setAlbumChange(undefined)
@@ -1494,8 +1501,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       </div>
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
-    {coverSyncFailed && <p className="feedback saved-feedback" role="status">
-      Album covers couldn’t sync with Telegram. Choose Refresh to retry. Local cover changes are kept on this device.
+    {coverSyncFailure && <p className="feedback saved-feedback" role="status">
+      {coverSyncFailure} Choose Refresh to retry. Cover changes are kept on this device.
     </p>}
     {error && !selected && !creatingAlbum && !confirmDelete && !imagesToDelete && !albumChange && <p className="error banner saved-feedback" role="alert">{error}</p>}
     {coverKey && <section className="album-management-panel" aria-label="Manage album">

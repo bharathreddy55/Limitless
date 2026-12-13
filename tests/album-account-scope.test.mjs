@@ -132,10 +132,15 @@ test('migrates legacy albums, isolates account pickers, and restores organizatio
   }
 })
 
-test('syncs legacy covers, retries a dropped acknowledgement, and keeps removals across site addresses', async () => {
+test('syncs covers across site addresses and falls back when Telegram search fails', async () => {
   const { outputFiles: [module] } = await build({
     stdin: {
-      contents: "export * from './src/telegram/cover-sync'; export * from './src/storage'",
+      contents: `
+        export * from './src/telegram/cover-sync'
+        export * from './src/storage'
+        export { findSavedCoverRecords } from './src/telegram/saved-client'
+        export { Message, PeersIndex } from '@mtcute/web'
+      `,
       resolveDir: process.cwd(),
     },
     bundle: true, write: false, format: 'esm', platform: 'browser',
@@ -189,7 +194,7 @@ test('syncs legacy covers, retries a dropped acknowledgement, and keeps removals
         return readAlbumCovers(account)
       }, account)
     }
-    await assert.rejects(() => sync(previewPage), /Network dropped/)
+    await assert.rejects(() => sync(previewPage), /Couldn’t save one or more album covers to Telegram/)
     assert.deepEqual(await sync(previewPage), [{ key, image }])
     assert.equal(messages.length, 1)
     assert.deepEqual(await sync(productionPage), [{ key, image }])
@@ -198,6 +203,31 @@ test('syncs legacy covers, retries a dropped acknowledgement, and keeps removals
     assert.deepEqual(await sync(productionPage), [])
     assert.deepEqual(await sync(previewPage), [])
     assert.equal(messages.length, 2)
+
+    const result = await productionPage.evaluate(async ({ name, operation }) => {
+      const { coverCaption, findSavedCoverRecords, Message, PeersIndex } = await import('/cover.js')
+      const peers = PeersIndex.from({ chats: [], users: [] })
+      const document = { _: 'document', size: 100, attributes: [{ _: 'documentAttributeFilename', fileName: name }] }
+      const record = (id, userId) => new Message({
+        _: 'message', id, peerId: { _: 'peerUser', userId }, message: coverCaption,
+        media: { _: 'messageMediaDocument', document }, date: 1,
+      }, peers)
+      const calls = []
+      const matches = await findSavedCoverRecords({
+        async getHistory(_, { offset }) {
+          calls.push(offset?.id ?? 0)
+          if (offset) return [record(10, 17), record(11, 29)]
+          const recent = Array.from({ length: 100 }, (_, i) => ({
+            raw: { _: 'message', peerId: { _: 'peerUser', userId: 17 }, message: `Ordinary message ${i}` },
+            get media() { throw new Error('Unrelated media should not be parsed') },
+          }))
+          return Object.assign(recent, { next: { id: 12, date: 1 } })
+        },
+        async *iterSearchMessages() { throw new Error('Search unavailable') },
+      }, 17, new AbortController().signal)
+      return { calls, id: matches.confirmed.get(operation)?.id, count: matches.latest.size }
+    }, messages[0])
+    assert.deepEqual(result, { calls: [0, 12], id: 10, count: 1 })
   } finally {
     await chromiumBrowser.close()
   }
