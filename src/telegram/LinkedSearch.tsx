@@ -16,9 +16,10 @@ type Cursor = Chat & { offset?: HistoryOffset }
 export type LinkedSearchMatch = { file: SavedFile; chat: Chat }
 type Results = { term: string; matches: LinkedSearchMatch[]; cursors: Cursor[] }
 
-export function LinkedSearch({ session, groups, hidden, onOpen, onClose }: {
+export function LinkedSearch({ session, groups, include, hidden, onOpen, onClose }: {
   session: SavedSession
   groups: TelegramSubgroup[]
+  include: (match: LinkedSearchMatch) => boolean
   hidden: boolean
   onOpen: (match: LinkedSearchMatch) => void
   onClose: () => void
@@ -91,6 +92,7 @@ export function LinkedSearch({ session, groups, hidden, onOpen, onClose }: {
   }
 
   if (hidden) return null
+  const matches = results?.matches.filter(include) ?? []
 
   return <Modal title="Search linked chats" onClose={onClose} wide>
     <div className="dialog-body">
@@ -103,10 +105,10 @@ export function LinkedSearch({ session, groups, hidden, onOpen, onClose }: {
       <p className="file-meta">Searches one page at a time in Saved Messages and each linked subgroup. You can search older pages next.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {progress ? <p className="file-meta" role="status">{progress}</p>
-        : results && <p className="file-meta" role="status">{results.matches.length === 1 ? '1 matching file' : `${results.matches.length} matching files`}.
+        : results && <p className="file-meta" role="status">{matches.length === 1 ? '1 matching file' : `${matches.length} matching files`}.
           {results.cursors.length === 0 && ' All available pages searched.'}</p>}
-      {results && results.matches.length > 0 && <ul className="saved-search-results">
-        {results.matches.map((match) => <li key={match.file.id}>
+      {matches.length > 0 && <ul className="saved-search-results">
+        {matches.map((match) => <li key={match.file.id}>
           <button className="button saved-search-result" disabled={Boolean(progress)} onClick={() => onOpen(match)}>
             <strong>{match.file.name}</strong>
             <span className="file-meta">{match.chat.title} · {displaySize(match.file)}</span>

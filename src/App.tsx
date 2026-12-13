@@ -4,6 +4,7 @@ import { AlbumChangeDialog, DeleteImagesDialog, FileDetails, FolderForm, ImageSe
 import { AlbumGrid, FileList, MediaGallery } from './Gallery'
 import { WorkspaceBoundary } from './telegram/WorkspaceBoundary'
 import { LocalImageZip } from './LocalImageZip'
+import { LockedAlbum, useAlbumLocks } from './AlbumLock'
 import { fileKind, folderPaths, formatSize, isMedia, makeFolder, type Library, type LibraryFile, type Theme } from './library'
 import { addFiles, addFolder, albumEditError, editFolder, loadLibrary, loadLocalFiles, moveLocalFiles, putFile, putTheme, removeFile, removeFiles } from './storage'
 
@@ -31,6 +32,7 @@ const countLabel = (count: number, label: string) => `${count} ${label}${count =
 
 export function App() {
   const { rotations, rotate } = usePhotoRotations()
+  const albumLocks = useAlbumLocks('local')
   const [library, setLibrary] = useState<Library | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [destination, setDestination] = useState<Destination>('gallery')
@@ -97,13 +99,26 @@ export function App() {
     }
   }
 
+  function localAlbumKeys(id: string | null) {
+    const keys = new Set<string>()
+    while (id && !keys.has(id)) {
+      keys.add(id)
+      id = library?.folders.find(folder => folder.id === id)?.parentId ?? null
+    }
+    return [...keys].reverse()
+  }
+
   function navigate(next: Destination, folder: string | null = null) {
-    setDestination(next)
-    setAlbumId(folder)
-    setImageSelection(undefined)
-    setSearch('')
-    setError('')
-    setFeedback('')
+    const keys = localAlbumKeys(folder)
+    albumLocks.request(keys, () => {
+      albumLocks.clear(keys)
+      setDestination(next)
+      setAlbumId(folder)
+      setImageSelection(undefined)
+      setSearch('')
+      setError('')
+      setFeedback('')
+    })
   }
 
   function showDialog(next: Dialog) {
@@ -230,13 +245,21 @@ export function App() {
   const { files, folders } = library
   const term = search.trim().toLocaleLowerCase()
   const album = folders.find((folder) => folder.id === albumId)
+  const currentLocks = localAlbumKeys(albumId)
+  if (albumLocks.blocked(currentLocks)) return <>
+    <LockedAlbum onUnlock={() => albumLocks.request(currentLocks, () => {})} onBack={() => navigate('albums')} />
+    {albumLocks.dialog}
+  </>
   const parent = folders.find((folder) => folder.id === album?.parentId)
   const childAlbums = folders.filter((folder) => (folder.parentId ?? null) === albumId)
-  const activeFile = dialog?.kind === 'file' ? files.find((file) => file.id === dialog.id) : undefined
+  const fileAccessible = (file: LibraryFile) => album && !term && file.folderId === album.id
+    || !albumLocks.has(localAlbumKeys(file.folderId))
+  const activeFile = dialog?.kind === 'file' ? files.find((file) => file.id === dialog.id && fileAccessible(file)) : undefined
   const albumIndex = !term && destination === 'albums' && !album
   const timelineView = !term && destination !== 'files'
   const title = term ? 'Search results' : album?.name ?? destinations.find(({ id }) => id === destination)?.name
   const visibleFiles = files.filter((file) => {
+    if (!fileAccessible(file)) return false
     if (term) return file.name.toLocaleLowerCase().includes(term)
     if (destination === 'gallery') return isMedia(file)
     if (destination === 'favorites') return file.favorite
@@ -283,7 +306,7 @@ export function App() {
     {localState !== 'ready' ? <main className="loading">
       {localState === 'failed' ? <><p role="alert">Couldn’t load the files on this device.</p>
         <button className="button primary" onClick={openLocal}>Retry local library</button>
-        <button className="button" onClick={() => setShowTelegram(true)}>Telegram</button></>
+        <button className="button" onClick={() => { albumLocks.clear(); setShowTelegram(true) }}>Telegram</button></>
         : <p role="status">Opening your local library…</p>}
     </main> : <>
     <div className="shell" onDragEnter={(event) => {
@@ -318,7 +341,7 @@ export function App() {
             : <kbd aria-hidden="true">Ctrl K</kbd>}
         </div>
         <div className="top-actions">
-          <button className="button telegram-entry" aria-label="Telegram" onClick={() => setShowTelegram(true)}>
+          <button className="button telegram-entry" aria-label="Telegram" onClick={() => { albumLocks.clear(); setShowTelegram(true) }}>
             <Send size={17} aria-hidden="true" /> <span>Telegram</span>
           </button>
           <button className="button primary import-entry" aria-label="Import" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={17} aria-hidden="true" /> <span>Import</span></button>
@@ -354,6 +377,7 @@ export function App() {
           {album && !term && <>
             <button className="button" disabled={busy} onClick={() => showDialog({ kind: 'rename-album' })}>Rename album</button>
             <button className="button" disabled={busy} onClick={() => showDialog({ kind: 'move-album' })}>Move album</button>
+            {albumLocks.controls(album.id, busy)}
           </>}
           {album && !term && !activeImageSelection && photos.length > 0 && <button className="button" type="button" disabled={busy}
             onClick={() => { setError(''); setImageSelection(new Set()) }}>Select images</button>}
@@ -372,7 +396,8 @@ export function App() {
           onDelete={() => { setError(''); setImagesToDelete(selectedImages) }} onDone={() => setImageSelection(undefined)}
           zip={<LocalImageZip files={selectedImages} disabled={busy} />} />}
 
-        {childAlbums.length > 0 && !term && destination === 'albums' && <AlbumGrid folders={childAlbums} files={files} onOpen={(folder) => navigate('albums', folder.id)} />}
+        {childAlbums.length > 0 && !term && destination === 'albums' && <AlbumGrid folders={childAlbums} files={files}
+          locked={id => albumLocks.has(localAlbumKeys(id))} onOpen={(folder) => navigate('albums', folder.id)} />}
         {albumIndex && childAlbums.length === 0 && <div className="empty">
           <span className="empty-icon"><Album size={27} aria-hidden="true" /></span>
           <h2>No albums yet</h2>
@@ -397,6 +422,7 @@ export function App() {
       </main>
 
       {dragging && <div className="drop-overlay"><div><Upload size={32} /><strong>Drop files to import</strong><span>{album ? `Add to ${album.name}` : 'Add to your library'}</span></div></div>}
+      {albumLocks.dialog}
       {dialog?.kind === 'folder' && <FolderForm parentName={album?.name} busy={busy} error={error} onCreate={createFolder} onClose={closeDialog} />}
       {album && dialog?.kind === 'rename-album' && <AlbumChangeDialog title="Rename album" action="Save name" name={album.name}
         busy={busy} error={error} onClose={closeDialog} onSave={name => {

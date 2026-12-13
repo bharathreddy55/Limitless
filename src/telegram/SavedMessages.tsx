@@ -3,6 +3,7 @@ import parsePhoneNumber, { getCountries, getCountryCallingCode, type CountryCode
 import { ArrowLeft, ArrowRight, Bookmark, ChevronRight, FileUp, FolderOpen, HardDrive, ImagePlus, Images, Infinity, LockKeyhole, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Send, SlidersHorizontal, X } from 'lucide-react'
 import { AlbumChangeDialog, DeleteImagesDialog, FolderForm, ImageSelectionActions, Modal, usePhotoRotations } from '../components'
 import { FileList, MediaGallery } from '../Gallery'
+import { LockedAlbum, useAlbumLocks } from '../AlbumLock'
 import { deviceName, nativeDevice, importDeviceSetup, isAndroidApp, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, videoMime, type Folder, type Theme } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, clearImageCopy, createTelegramAlbum, addTelegramSubgroup, editFolder, editTelegramSubgroup, ensureTelegramAlbumPath, finishImageMove, moveAlbumPath, readImageCopy, rememberImageCopy, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
@@ -137,6 +138,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const contentPane = useRef<HTMLDivElement>(null)
   const answerField = useRef<HTMLInputElement>(null)
   const [connected, setConnected] = useState(false)
+  const albumLocks = useAlbumLocks(connected ? `telegram:${session.current?.accountId}` : undefined)
   const [restoring, setRestoring] = useState(Boolean(sharedLogin))
   const [restoreAttempt, setRestoreAttempt] = useState(0)
   const [sharedEnded, setSharedEnded] = useState(false)
@@ -196,6 +198,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     return { folders: storedFolders.filter(folder => !hiddenFolders.has(folder.id)), groups, archivedChats }
   }, [storedFolders, storedGroups, discoveredChats, deletedAlbums])
   const destinations = useMemo(() => albumDestinations(folders, groups, archivedChats), [folders, groups, archivedChats])
+  const albumPaths = useMemo(() => folderSegments(folders), [folders])
   const source = groups.find((group) => group.id === sourceId && group.state === 'archived')
   const album = folders.find((folder) => folder.id === albumId)
   const albumPhotos = source?.purpose === 'album-photos'
@@ -531,6 +534,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   }
 
   function resetWorkspace() {
+    albumLocks.clear()
     coverSyncAbort.current?.abort()
     setCoverSyncFailure('')
     forgetAlbumRoute()
@@ -651,12 +655,34 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     contentPane.current?.scrollTo(0, 0)
   }
 
+  function pathFor(id: string | null | undefined) {
+    return id ? (albumPaths.get(id) ?? []).map(albumLabel) : []
+  }
+
+  function lockKeys(path: string[], chatId?: number) {
+    const keys = path.map((_, index) => albumPathCoverKey(path.slice(0, index + 1)))
+    if (chatId !== undefined) keys.push(albumChatCoverKey(chatId))
+    return keys
+  }
+
+  function groupLockKeys(group: TelegramSubgroup) {
+    const path = pathFor(group.albumId)
+    if (group.purpose !== 'album-photos') path.push(albumLabel(group.name))
+    return lockKeys(path, group.state === 'archived' ? group.peer.chatId : undefined)
+  }
+
   function openAlbums(id: string | null, track = true) {
     if (pending.current || queue) return
+    const photos = albumPhotoChat(groups, id)
+    const keys = lockKeys(pathFor(id), photos?.state === 'archived' ? photos.peer.chatId : undefined)
+    if (albumLocks.blocked(keys)) {
+      albumLocks.request(keys, () => openAlbums(id, track))
+      return
+    }
+    albumLocks.clear(keys)
     navigateAlbum(id)
     const client = session.current
     if (client && track) recordAlbumRoute(client.accountId, { kind: 'albums', albumId: id })
-    const photos = albumPhotoChat(groups, id)
     if (client && photos?.state === 'archived') {
       void run('Loading album photos…', 'Could not load album photos. Try refreshing.', async () => {
         await refresh(client, photos.peer)
@@ -668,6 +694,12 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   function openArchive(path: string[], chat?: ArchivedChat, anchor = albumId, track = true) {
     if (pending.current || queue) return
     if (!path.length && !chat) { openAlbums(anchor, track); return }
+    const keys = lockKeys(chat ? telegramAlbumPath(chat.title) : [...pathFor(anchor), ...path], chat?.chatId)
+    if (albumLocks.blocked(keys)) {
+      albumLocks.request(keys, () => openArchive(path, chat, anchor, track))
+      return
+    }
+    albumLocks.clear(keys)
     navigateAlbum(anchor)
     setArchivePath(path)
     setArchiveChat(chat)
@@ -721,6 +753,12 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     if (!client || queue || id === sourceId) return
     const next = groups.find((group) => group.id === id)
     if (id && next?.state !== 'archived') return
+    const keys = next ? groupLockKeys(next) : []
+    if (albumLocks.blocked(keys)) {
+      albumLocks.request(keys, () => changeSource(id, track))
+      return
+    }
+    albumLocks.clear(keys)
     void run('Opening Telegram chat…', 'Could not open this Telegram chat.', async () => {
       await refresh(client, next?.state === 'archived' ? next.peer : null)
       if (track) recordAlbumRoute(client.accountId, { kind: 'chat', sourceId: id })
@@ -959,9 +997,20 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     else archivedByAlbum.set(group.albumId, [group])
   }
   const withMetadata = (file: SavedFile) => ({ ...file, folderId: defaultFolderId, ...byId.get(file.id) })
-  const items = files.map(withMetadata)
+  const currentLockKeys = archiveChat ? lockKeys(telegramAlbumPath(archiveChat.title), archiveChat.chatId)
+    : source ? groupLockKeys(source) : lockKeys([...pathFor(albumId), ...archivePath])
+  const linkedGroups = groups.filter(group => !albumLocks.has(groupLockKeys(group)))
+  const allowLinkedMatch = (file: SavedFile, folderId: string | null) => {
+    if (file.source && !linkedGroups.some(group => group.state === 'archived' && group.peer.chatId === file.source?.chatId)) return false
+    return !albumLocks.has(lockKeys(pathFor(byId.get(file.id)?.folderId ?? folderId)))
+  }
+  const items = files.map(withMetadata).filter(file => {
+    const keys = lockKeys(pathFor(file.folderId))
+    return archiveChat || sourcePeer ? !albumLocks.blocked(keys) : !albumLocks.has(keys)
+  })
   const selected = linkedSelection
-    ? { ...linkedSelection.file, folderId: linkedSelection.chat.albumId, ...byId.get(linkedSelection.file.id) }
+    ? allowLinkedMatch(linkedSelection.file, linkedSelection.chat.albumId)
+      ? { ...linkedSelection.file, folderId: linkedSelection.chat.albumId, ...byId.get(linkedSelection.file.id) } : undefined
     : items.find((file) => file.id === selection)
   const selectedDefaultFolder = linkedSelection ? linkedSelection.chat.albumId : defaultFolderId
   const multipleUploads = (queue?.jobs.length ?? 0) > 1
@@ -976,7 +1025,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const visible = items.filter(matchesFilters)
   const imageBatch = batch && selectingImages
   const visibleImages = visible.filter(file => fileKind(file) === 'image')
-  const selectedImages = imageBatch ? files.filter(file => batch.has(file.id) && fileKind(file) === 'image') : []
+  const selectedImages = imageBatch ? items.filter(file => batch.has(file.id) && fileKind(file) === 'image') : []
   const media = imageBatch ? visibleImages : visible.filter(isMedia)
   const documents = imageBatch ? [] : visible.filter((file) => !isMedia(file))
   const openFile = (file: SavedFile) => {
@@ -1194,6 +1243,11 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     </div>
   </main>
 
+  if (albumLocks.blocked(currentLockKeys)) return <>
+    <LockedAlbum onUnlock={() => albumLocks.request(currentLockKeys, () => {})} onBack={() => openAlbums(null)} />
+    {albumLocks.dialog}
+  </>
+
   const ancestors: Folder[] = []
   const visited = new Set<string>()
   let ancestor = insideArchive ? album : showAlbums ? parentAlbum : sourceAlbum
@@ -1218,11 +1272,20 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const parent = breadcrumbs[breadcrumbs.length - 1]
   const canGoBack = !showAlbums || Boolean(album) || insideArchive
   const albumView = Boolean(album || insideArchive || sourcePeer)
+  function cardLocked(key: string) {
+    if (key.startsWith('chat:')) {
+      const id = Number(key.slice(5))
+      const group = groups.find(item => item.state === 'archived' && item.peer.chatId === id)
+      const chat = archivedChats.find(item => item.chatId === id)
+      return Boolean(albumLocks.blocked(group ? groupLockKeys(group) : lockKeys(chat ? telegramAlbumPath(chat.title) : [], id)))
+    }
+    return Boolean(albumLocks.blocked(lockKeys(JSON.parse(key.slice(5)))))
+  }
   const albumGrid = showAlbums && <TelegramAlbums album={album} folders={folders} albumIds={albumIds} groups={groups} covers={covers} photoCounts={photoCounts} showingPhotos={albumPhotos || Boolean(queue)}
     archived={archivedChats} archiveStatus={archiveStatus} archivePath={archivePath} childSearch={albumView ? term : ''}
     onFolder={name => openArchive([...archivePath, name])} onArchive={chat => openArchive(archivePath, chat)}
     onFindArchive={(anchor, path, chat) => openArchive(path, chat, anchor)}
-    busy={Boolean(busy) || Boolean(queue)} onAlbum={openAlbums} onChat={changeSource} />
+    busy={Boolean(busy) || Boolean(queue)} locked={cardLocked} onAlbum={openAlbums} onChat={changeSource} />
   const navigationDisabled = Boolean(busy || queue)
   const sidebarAction = sidebarOpen ? 'Hide sidebar' : 'Show sidebar'
   const currentChat = archiveChat ?? sourcePeer
@@ -1232,6 +1295,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     ...(album ? folderSegments(folders).get(album.id) ?? [] : []), ...archivePath,
     ...(editableGroup ? [editableGroup.name] : []),
   ].map(albumLabel)
+  const albumLockKey = archiveChat || editableGroup ? currentLockKeys.at(-1)
+    : editablePath.length ? albumPathCoverKey(editablePath) : undefined
   const albumMoveDestinations: AlbumDestination[] = [
     ...(!editableGroup ? [{ id: 'root', label: 'All albums', path: [] }] : []),
     ...destinations,
@@ -1321,6 +1386,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         const edited = remote.get(chat.chatId)
         return edited ? { ...chat, title: edited.after } : chat
       }))
+      albumLocks.movePaths(editablePath, nextPath)
       const index = await refreshOrganization(account)
       void syncCovers(client)
       if (!editableFolder && !editableGroup) {
@@ -1508,6 +1574,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     {coverKey && <section className="album-management-panel" aria-label="Manage album">
       <h2>Manage album</h2>
       <div className="saved-actions">
+        {albumLockKey && albumLocks.controls(albumLockKey, navigationDisabled)}
         {editablePath.length > 0 && <>
           <button className="button" type="button" disabled={navigationDisabled}
             onClick={() => { setError(''); setAlbumChange('rename') }}>Rename album</button>
@@ -1678,7 +1745,9 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         groups={groups} disabled={Boolean(busy)} onAdd={addSubgroup} onRetry={retrySubgroupSetup} />
       <IndexBackup {...organizationBackup.controls} busy={Boolean(busy)} onCheck={browsingAlbums ? undefined : checkIndexedFiles} />
     </div>}
-    {linkedSearch && client && <LinkedSearch session={client} groups={groups} hidden={Boolean(linkedSelection)}
+    {albumLocks.dialog}
+    {linkedSearch && client && <LinkedSearch session={client} groups={linkedGroups} hidden={Boolean(linkedSelection && selected)}
+      include={match => allowLinkedMatch(match.file, match.chat.albumId)}
       onOpen={(match) => { setError(''); setLinkedSelection(match) }} onClose={() => setLinkedSearch(false)} />}
     {creatingAlbum && <FolderForm parentName={newAlbumParent} busy={Boolean(busy)} error={error} onCreate={createAlbum}
       onClose={() => { if (!pending.current) { setCreatingAlbum(false); setError('') } }} />}

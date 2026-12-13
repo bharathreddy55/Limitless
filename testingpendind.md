@@ -2,6 +2,8 @@
 
 ## Current-build release checks
 
+- [ ] **Album passcodes** · On desktop web and a physical Android device, lock a parent and a separate child album. Check wrong and correct passcodes, hidden cover and file results, leaving and reopening, rename and move, change passcode, and removal.
+
 - [ ] **Video hover** · Hover over a small playable video in a Telegram album. Verify the tile lifts, plays without audio, and stops on pointer exit. Check that sweeping across several videos doesn’t leave a preview playing. Repeat with reduced motion and open a video by tapping on Android.
 
 - [ ] **Album cover sync** · Set a disposable cover on Production, open Limitless in a fresh browser profile with the same account, and confirm it appears without importing a backup. Update it on Android and refresh web, then remove it and verify removal on both. Retry an interrupted cover change and check that the latest cover appears.
@@ -39,7 +41,7 @@ Use Telegram accounts you control or that invited testers have authorized. Work 
 ## Test builds
 
 - **Web** · Open the [protected beta Preview](https://limitless-git-codex-phase-7-web-beta-bharathreddy55s-projects.vercel.app/) and record its deployment or commit.
-- **Android** · Use [Beta 18](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v18/limitless-beta-18.apk) for the current Android checks. Keep older builds for update testing. [Install and migration steps](README.md#build-and-install-the-private-android-beta)
+- **Android** · Use [Beta 19](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v19/limitless-beta-19.apk) for the current Android checks. Keep older builds for update testing. [Install and migration steps](README.md#build-and-install-the-private-android-beta)
 - [ ] **Android Beta 11 navigation** · Install over Beta 10 and confirm the saved session and album organization persist. In portrait, check all four bottom tabs, open a photo and close it with system Back, then go back through nested albums. Open a PDF, return to Limitless, and save the original from the same preview.
 - **iOS** · Build and install Limitless from Xcode with your signing team and an iPhone running iOS 17.5 or later. [Build and install steps](README.md#run-the-ios-app)
 - **Transfer fixtures** · Reuse the generated A, B, and C files and the local mismatch copy. The [test record](TELEGRAM_TEST.md#sprint-6-live-verification) contains all four expected hashes and byte counts.

@@ -1,4 +1,4 @@
-import { Bookmark, ChevronRight, FolderOpen, MessagesSquare, Search, Send, X } from 'lucide-react'
+import { Bookmark, ChevronRight, FolderOpen, LockKeyhole, MessagesSquare, Search, Send, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { folderSegments, type Folder } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, type TelegramSubgroup } from '../storage'
@@ -7,7 +7,7 @@ import { albumLabel } from './album-title'
 import { albumPhotoSources, formatAlbumPhotos, sumAlbumPhotos, type PhotoCount } from './album-photo-counts'
 import type { ArchivedChat } from './saved-client'
 
-export function TelegramAlbums({ album, folders, albumIds, groups, covers, photoCounts, archived, archiveStatus, archivePath, childSearch, onFolder, onArchive, onFindArchive, showingPhotos, busy, onAlbum, onChat }: {
+export function TelegramAlbums({ album, folders, albumIds, groups, covers, photoCounts, archived, archiveStatus, archivePath, childSearch, onFolder, onArchive, onFindArchive, showingPhotos, busy, locked, onAlbum, onChat }: {
   archivePath: string[]
   childSearch: string
   onFolder: (name: string) => void
@@ -23,6 +23,7 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, photo
   photoCounts: ReadonlyMap<number, PhotoCount | null>
   showingPhotos: boolean
   busy: boolean
+  locked: (key: string) => boolean
   onAlbum: (id: string) => void
   onChat: (id: string) => void
 }) {
@@ -176,14 +177,15 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, photo
       {nested && <h2>Child albums</h2>}
       <div className="telegram-album-grid">
         {filtered.map(card => {
-          const cover = covers.get(card.coverKey)
-          const photos = !archiveStatus ? sumAlbumPhotos(photoSources.get(card.coverKey), photoCounts) : undefined
+          const isLocked = locked(card.coverKey)
+          const cover = isLocked ? undefined : covers.get(card.coverKey)
+          const photos = !archiveStatus && !isLocked ? sumAlbumPhotos(photoSources.get(card.coverKey), photoCounts) : undefined
           return <button key={card.key} type="button" className="telegram-album-card" aria-label={card.name}
             aria-describedby={`album-description-${encodeURIComponent(card.key)}`} disabled={busy} onClick={() => { setSearch(''); card.open() }}>
-            <span className={`telegram-album-cover ${card.color}`}>{cover
+            <span className={`telegram-album-cover ${card.color}`}>{isLocked ? <LockKeyhole size={25} aria-hidden="true" /> : cover
               ? <img className="album-cover-image" src={cover} alt="" loading="lazy" />
               : <FolderOpen size={28} aria-hidden="true" />}</span>
-            <span className="telegram-album-label"><span><strong>{card.name}</strong><small id={`album-description-${encodeURIComponent(card.key)}`}>{card.description}{photos && ` · ${formatAlbumPhotos(photos)}`}{card.fromTelegram && <Send className="telegram-card-origin" size={13} role="img" aria-label="From Telegram" />}</small></span>
+            <span className="telegram-album-label"><span><strong>{card.name}</strong><small id={`album-description-${encodeURIComponent(card.key)}`}>{isLocked ? 'Locked' : card.description}{photos && ` · ${formatAlbumPhotos(photos)}`}{card.fromTelegram && <Send className="telegram-card-origin" size={13} role="img" aria-label="From Telegram" />}</small></span>
               <ChevronRight size={19} aria-hidden="true" /></span>
           </button>
         })}
@@ -203,14 +205,15 @@ export function TelegramAlbums({ album, folders, albumIds, groups, covers, photo
       <div className="telegram-subgroup-grid">
         {visibleSubgroups.map((group) => {
           const key = group.state === 'archived' ? albumChatCoverKey(group.peer.chatId) : undefined
-          const cover = key ? covers.get(key) : undefined
-          const photos = group.state === 'archived' ? photoCounts.get(group.peer.chatId) : undefined
+          const isLocked = Boolean(key && locked(key))
+          const cover = key && !isLocked ? covers.get(key) : undefined
+          const photos = group.state === 'archived' && !isLocked ? photoCounts.get(group.peer.chatId) : undefined
           return <button className="telegram-chat-card" key={group.id} type="button"
             disabled={busy || group.state !== 'archived'} onClick={() => onChat(group.id)}>
-            <span className="saved-transfer-icon">{cover
+            <span className="saved-transfer-icon">{isLocked ? <LockKeyhole size={20} aria-hidden="true" /> : cover
               ? <img className="album-cover-image" src={cover} alt="" loading="lazy" />
               : <MessagesSquare size={20} aria-hidden="true" />}</span>
-            <span><strong>{group.name}</strong><small>{group.state === 'archived' ? 'Private Telegram chat' : 'Setup pending'}{photos && ` · ${formatAlbumPhotos(photos)}`}</small></span>
+            <span><strong>{group.name}</strong><small>{isLocked ? 'Locked' : group.state === 'archived' ? 'Private Telegram chat' : 'Setup pending'}{photos && ` · ${formatAlbumPhotos(photos)}`}</small></span>
             {group.state === 'archived' && <ChevronRight size={19} aria-hidden="true" />}
           </button>
         })}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, Film, Folder, Heart, ImageOff } from 'lucide-react'
+import { Check, ChevronDown, Film, Folder, Heart, ImageOff, LockKeyhole } from 'lucide-react'
 import { FileBadge, PhotoThumbnail, useObjectUrl } from './components'
 import { displaySize, fileKind, folderPaths, formatDate, type DisplayFile, type Folder as LibraryFolder, type LibraryFile } from './library'
 
@@ -197,9 +197,10 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
   </>
 }
 
-export function AlbumGrid({ folders, files, onOpen }: {
+export function AlbumGrid({ folders, files, locked, onOpen }: {
   folders: LibraryFolder[]
   files: LibraryFile[]
+  locked: (id: string) => boolean
   onOpen: (folder: LibraryFolder) => void
 }) {
   const covers = new Map<string, LibraryFile>()
@@ -212,14 +213,16 @@ export function AlbumGrid({ folders, files, onOpen }: {
   }
   return <div className="album-grid">
     {folders.map((folder) => {
-      const cover = covers.get(folder.id)
+      const isLocked = locked(folder.id)
+      const cover = isLocked ? undefined : covers.get(folder.id)
       const count = counts.get(folder.id) ?? 0
       return <button className="album" key={folder.id} onClick={() => onOpen(folder)}>
         <span className={`album-cover ${folder.color}`}>
-          {cover ? <PhotoThumbnail key={cover.id} file={cover} /> : <Folder size={36} aria-hidden="true" />}
+          {isLocked ? <LockKeyhole size={30} aria-hidden="true" />
+            : cover ? <PhotoThumbnail key={cover.id} file={cover} /> : <Folder size={36} aria-hidden="true" />}
         </span>
         <strong>{folder.name}</strong>
-        <span>{count} {count === 1 ? 'item' : 'items'}</span>
+        <span>{isLocked ? 'Locked' : `${count} ${count === 1 ? 'item' : 'items'}`}</span>
       </button>
     })}
   </div>

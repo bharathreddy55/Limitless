@@ -7,7 +7,7 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 | Platform | Access |
 | --- | --- |
 | Web | [Open Limitless Production](https://limitless-tan.vercel.app/) |
-| Android | [Download Limitless Android Beta 18 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v18/limitless-beta-18.apk) · [Installation and setup](#run-the-android-app) |
+| Android | [Download Limitless Android Beta 19 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v19/limitless-beta-19.apk) · [Installation and setup](#run-the-android-app) |
 | iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
 
 The Android download is a signed beta build for Android 7 or later. The iOS project can be installed from Xcode on a device signed by your Apple team.
@@ -84,6 +84,8 @@ In Telegram albums, **Album tools** groups search, filters, file selection, and 
 Open **Layout** to choose **Timeline**, **Large preview**, **3 × 3**, **4 × 4**, **5 × 5**, **6 × 6**, or **Names only**. Photos and videos share the selected layout. Choose **Load more** to add the next batch below the items already shown. Click an item to open its preview.
 
 Hover over a video tile with a mouse to play it silently. Moving away stops playback. Telegram hover previews use the 16 MiB preview limit and require a format your browser can play. Touchscreens open videos by tapping, and the hover effect respects reduced motion.
+
+Choose **Lock album** and set a passcode of at least six characters. The lock applies to the album and its descendants in Limitless. After unlocking, use **Lock now**, **Change passcode**, or **Remove passcode**. Leaving the protected album tree or reloading asks for the passcode again. Locks are specific to the browser profile and site address or to the app installation. Files retain their existing storage and can still be accessed directly through Telegram or device storage.
 
 In a photo preview, scroll the thumbnail timeline below the image and choose a photo to jump to it. The strip highlights the current photo and shows its date. In Telegram albums, **Load older photos** extends the timeline when more history is available.
 

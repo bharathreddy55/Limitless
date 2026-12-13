@@ -128,12 +128,17 @@ h1, h2, p { margin: 0; }
 .page-head > div { min-width: 0; }
 .page-head h1 { font-size: clamp(2.1rem, 3.2vw, 2.85rem); line-height: 1.06; letter-spacing: -.061em; overflow-wrap: anywhere; }
 .page-head p { margin-top: .48rem; color: var(--muted); font-size: .92rem; }
-.local-page-head { padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+.local-page-head { flex-wrap: wrap; padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
 .back-link {
   display: inline-flex; align-items: center; gap: .4rem; padding: .35rem 0; margin-bottom: .55rem;
   border: 0; color: var(--accent); background: transparent; font-size: .88rem; font-weight: 650;
 }
 .timeline { display: grid; gap: 1.65rem; }
+.album-locked { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: .9rem; padding: 1.25rem; text-align: center; }
+.album-locked p { color: var(--muted); }
+.album-locked .saved-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; }
+.album-passcode-fields { display: grid; gap: .85rem; }
+.album-passcode-fields label { display: grid; gap: .35rem; }
 .day-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .65rem; margin-bottom: .7rem; }
 .day-heading h2, .documents h2 { font-size: 1.13rem; font-weight: 700; letter-spacing: -.035em; }
 .day-heading span { color: var(--muted); font-size: .84rem; }
@@ -332,7 +337,7 @@ h1, h2, p { margin: 0; }
   padding: .45rem .75rem; border-radius: .55rem; color: white; background: #20172f;
 }
 .dialog-body > label, .dialog-body legend { color: var(--muted); font-size: .88rem; font-weight: 650; }
-.dialog-body > input, .move-control select { min-width: 0; min-height: 2.75rem; padding: .62rem .68rem; border: 1px solid var(--field-line); border-radius: .7rem; background: var(--surface); color: var(--text); }
+.dialog-body > input, .album-passcode-fields input, .move-control select { min-width: 0; min-height: 2.75rem; padding: .62rem .68rem; border: 1px solid var(--field-line); border-radius: .7rem; background: var(--surface); color: var(--text); }
 .dialog-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .53rem; margin-top: .3rem; }
 .image-selection-actions {
   display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-block: .75rem; padding: .65rem;
