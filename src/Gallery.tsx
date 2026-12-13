@@ -120,6 +120,7 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
 
   function renderTile(file: T, namesOnly = false) {
     const video = fileKind(file) === 'video'
+    const selected = selection?.has(file.id)
     const hoverable = video && !namesOnly && !selection && !busy
     const hovered = hoverable && hoveredVideo === file.id
     const stopPreview = () => { setHoveredVideo(undefined); setPreviewVideo(undefined) }
@@ -131,13 +132,15 @@ export function MediaGallery<T extends DisplayFile>({ files, onOpen, onFavorite,
       } : undefined}
       onPointerLeave={hovered ? stopPreview : undefined}>
       <button className="media-open" onClick={() => { if (hovered) stopPreview(); onOpen(file) }} aria-label={`${selection ? 'Select' : 'Open'} ${file.name}`}
-        aria-pressed={selection?.has(file.id)} disabled={Boolean(selection) && busy} title={file.name}>
+        aria-pressed={selected} disabled={Boolean(selection) && busy} title={file.name}>
         {!namesOnly && (renderThumbnail ? renderThumbnail(file) : video ? <Film size={32} aria-hidden="true" />
           : 'content' in file ? <PhotoThumbnail file={file} /> : <ImageOff size={24} aria-hidden="true" />)}
         {hovered && previewVideo === file.id && (renderVideoHover ? renderVideoHover(file)
           : 'content' in file && <VideoHoverPreview content={file.content} />)}
         <span className="tile-name">{file.name}</span>
-        {selection && <span className="saved-selection-mark" aria-hidden="true">{selection.has(file.id) ? '✓' : '○'}</span>}
+        {selection && <span className="media-selection-mark" aria-hidden="true">
+          {selected && <Check size={16} strokeWidth={3} />}
+        </span>}
       </button>
       {!selection && <button className={`tile-favorite${file.favorite ? ' is-favorite' : ''}`}
         aria-label={`Favorite ${file.name}`} aria-pressed={file.favorite}

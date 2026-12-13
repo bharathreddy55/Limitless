@@ -212,7 +212,13 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await checkReflow(desktop, 'Album image layouts')
         await desktop.getByRole('button', { name: 'Select images', exact: true }).click()
         for (const name of ['Dolomites.jpg', 'Lakeside boats.jpg']) {
-        await desktop.getByRole('button', { name: `Select ${name}`, exact: true }).click()
+          const tile = desktop.getByRole('button', { name: `Select ${name}`, exact: true })
+          const mark = tile.locator('.media-selection-mark')
+          assert.equal(await mark.locator('svg').count(), 0)
+          await tile.click()
+          assert.equal(await tile.getAttribute('aria-pressed'), 'true')
+          assert.equal(await mark.locator('svg').count(), 1)
+          assert.equal(await mark.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(29, 78, 216)')
         }
         await desktop.getByRole('button', { name: 'Generate ZIP', exact: true }).click()
         const imageZip = desktop.getByRole('dialog', { name: 'Download selected images', exact: true })
