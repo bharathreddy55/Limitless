@@ -695,7 +695,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         assert.equal(attempts[1].partCalls, attempts[0].partCalls)
         assert.equal(attempts[1].randomId, attempts[0].randomId)
         assert.notEqual(attempts[2].randomId, attempts[1].randomId)
-        await importedUpload.getByRole('button', { name: 'Dismiss', exact: true }).click()
+        await importedUpload.getByRole('button', { name: 'Done', exact: true }).click()
         assert.ok(await first.getByRole('group', { name: 'Workspace actions' }).getByText('Account', { exact: true }).isVisible())
         await addCover(1024, 384)
         await goBack('November')
