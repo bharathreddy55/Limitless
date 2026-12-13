@@ -6,6 +6,7 @@ import type { TelegramChatAddress } from '../storage'
 import { encryptedIndexCaption, encryptedIndexFilename, encryptedIndexSizeLimit } from './encrypted-index'
 import { canResumeUpload, createUploadParts } from './resumable-upload'
 import type { PhotoCount } from './album-photo-counts'
+import { coverCaption, coverFilePattern, coverSizeLimit } from './cover-sync'
 
 const PAGE_SIZE = 30
 export const downloadLimit = 100 * 1024 * 1024
@@ -65,6 +66,14 @@ const groupDescription = (id: string) => `Limitless subgroup ${id}`
 function isEncryptedIndexMessage(accountId: number, message: Message) {
   return message.chat.id === accountId && message.text === encryptedIndexCaption &&
     message.media instanceof RawDocument && message.media.fileName === encryptedIndexFilename
+}
+
+function coverRecord(accountId: number, message: Message) {
+  const media = message.media
+  if (message.chat.id !== accountId || message.text !== coverCaption || !(media instanceof RawDocument)) return
+  const name = media.fileName
+  const match = name && coverFilePattern.exec(name)
+  if (match && name) return { id: message.id, hash: match[1], operation: match[2], name, media }
 }
 
 function savedFile(accountId: number, message: Message, source: FileSource): SavedFile | undefined {
@@ -306,6 +315,42 @@ export async function createSavedSession() {
       }
     },
 
+    async findCoverRecords(signal: AbortSignal) {
+      type Record = NonNullable<ReturnType<typeof coverRecord>>
+      const latest = new Map<string, Record>()
+      const confirmed = new Map<string, Record>()
+      const account = connection.accountId
+      function collect(message: Message) {
+        signal.throwIfAborted()
+        const record = coverRecord(account, message)
+        if (!record) return
+        if (record.id > (latest.get(record.hash)?.id ?? 0)) latest.set(record.hash, record)
+        if (record.id > (confirmed.get(record.operation)?.id ?? 0)) confirmed.set(record.operation, record)
+      }
+      const recent = await client.getHistory('self', { limit: PAGE_SIZE })
+      recent.forEach(collect)
+      // Recent writes can appear in history before Telegram indexes their captions.
+      for await (const message of client.iterSearchMessages({
+        chatId: 'self', query: coverCaption, filter: { _: 'inputMessagesFilterDocument' },
+      })) collect(message)
+      signal.throwIfAborted()
+      return { latest, confirmed }
+    },
+
+    async publishCoverRecord(file: File, operation: string, signal: AbortSignal) {
+      if (file.size > coverSizeLimit) throw new TelegramError('This cover is too large to sync.')
+      const hex = operation.replaceAll('-', '')
+      const id = { low: parseInt(hex.slice(0, 8), 16) | 0, high: parseInt(hex.slice(8, 16), 16) | 0 }
+      const message = await sendDocument(file, id, null, signal, { caption: coverCaption })
+      const record = coverRecord(connection.accountId, message)
+      if (record?.name !== file.name) throw new TelegramError('Telegram did not confirm the album cover.')
+      return record.id
+    },
+
+    downloadCoverRecord(media: RawDocument, signal: AbortSignal) {
+      return downloadWithin(media, 'application/octet-stream', coverSizeLimit, signal, 30000)
+    },
+
     async uploadEncryptedIndex(file: File, id: UploadId) {
       const message = await sendDocument(file, id, null, AbortSignal.timeout(120000), { caption: encryptedIndexCaption })
       if (!isEncryptedIndexMessage(connection.accountId, message)) {
@@ -392,7 +437,7 @@ export async function createSavedSession() {
       const page = await client.getHistory(peer, { limit: PAGE_SIZE, offset })
       signal?.throwIfAborted()
       const files = page.flatMap((message) => {
-        if (!source && isEncryptedIndexMessage(account, message)) return []
+        if (!source && (isEncryptedIndexMessage(account, message) || coverRecord(account, message))) return []
         const file = savedFile(account, message, source)
         return file ? [file] : []
       })

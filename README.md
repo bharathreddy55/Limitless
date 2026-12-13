@@ -7,7 +7,7 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 | Platform | Access |
 | --- | --- |
 | Web | [Open Limitless Production](https://limitless-tan.vercel.app/) |
-| Android | [Download Limitless Android Beta 14 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v14/limitless-beta-14.apk) · [Installation and setup](#run-the-android-app) |
+| Android | [Download Limitless Android Beta 15 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v15/limitless-beta-15.apk) · [Installation and setup](#run-the-android-app) |
 | iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
 
 The Android download is a signed beta build for Android 7 or later. The iOS project can be installed from Xcode on a device signed by your Apple team.
@@ -89,7 +89,9 @@ Use **Move to Deleted albums** inside a Telegram album to remove it and its desc
 
 Use **Select images** in an album to choose multiple photos. **Generate ZIP** packages the selected originals into one download. **Delete selection from Telegram** asks for confirmation. For one photo, open the preview and choose **Delete image from Telegram** from the three-dot menu. Confirmed deletion removes the original image messages from Telegram when your account has permission. In the local library, deletion removes the stored Limitless copies.
 
-Open an album and choose **Add cover** to pick an image. Limitless centers the image and crops it to fill the card or header. The saved cover keeps its aspect ratio. **Change cover** and **Remove cover** let you update it later. Covers are stored for your account in the current browser or app on that device.
+Open an album and choose **Add cover** to pick an image. Limitless centers the image and crops it to fill the card or header. Use **Change cover** and **Remove cover** to update it later. Cover changes sync through Telegram Saved Messages when you sign in, change a cover, or choose **Refresh**. Limitless also keeps a local copy for quick loading. Sync records, including previous versions, are visible in Telegram and hidden from Limitless’s Saved Messages view.
+
+Covers saved by older versions sync when you open a current build in the same browser profile and at the same address that still holds them. For covers left on an older protected Preview, use an existing Organization backup or export one from that browser and restore it once in the current build. After the covers sync, the same Telegram account can load them at a new address or on another device.
 
 The shortcut rail stays visible while albums and photos scroll. Use it to open **Albums**, **Saved Messages**, **Search linked chats**, or **Local library**. The toggle to the right of the **Limitless** name closes the labeled sidebar. Use the toggle at the top of the rail to reopen it. On phones, the shortcuts run across the top and the labeled sidebar starts closed. The **Dark mode** switch lives in the sidebar and on the sign-in screen. Limitless remembers your theme choice in the current browser or app.
 

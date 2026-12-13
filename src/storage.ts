@@ -340,12 +340,55 @@ export const albumPathCoverKey = (segments: string[]) => 'path:' + JSON.stringif
 export const albumChatCoverKey = (chatId: number) => 'chat:' + chatId
 const albumCoverPrefix = (account: number) => `telegram-cover:${account}:`
 type AlbumCover = { key: string; image: string }
+export type CoverChange = { key: string; image: string | null; operation: string }
+type CoverSync = { key: string; messageId: number; pending?: CoverChange }
+const coverSyncPrefix = (account: number) => `telegram-cover-sync:${account}:`
+
+function writeCover(store: IDBObjectStore, account: number, key: string, image: string | null) {
+  const id = albumCoverPrefix(account) + key
+  if (image) store.put({ key, image }, id)
+  else store.delete(id)
+}
+
+function queueCover(store: IDBObjectStore, account: number, key: string, image: string | null) {
+  const id = coverSyncPrefix(account) + key
+  const row = store.get(id)
+  row.onsuccess = () => store.put({
+    key, messageId: row.result?.messageId ?? 0, pending: { key, image, operation: crypto.randomUUID() },
+  } satisfies CoverSync, id)
+  writeCover(store, account, key, image)
+}
 
 export function saveTelegramCover(account: number, key: string, image?: string) {
+  return write('preferences', store => queueCover(store, account, key, image ?? null))
+}
+
+export const readCoverSync = (account: number) => readPreferences<CoverSync>(coverSyncPrefix(account))
+export const readAlbumCovers = (account: number) => readPreferences<AlbumCover>(albumCoverPrefix(account))
+
+export function applySyncedCover(account: number, change: CoverChange, messageId: number) {
   return write('preferences', store => {
-    const id = albumCoverPrefix(account) + key
-    if (image) store.put({ key, image }, id)
-    else store.delete(id)
+    const id = coverSyncPrefix(account) + change.key
+    const row = store.get(id)
+    row.onsuccess = () => {
+      const existing = row.result as CoverSync | undefined
+      if (existing?.pending?.operation === change.operation) {
+        store.put({ key: change.key, messageId: Math.max(messageId, existing.messageId) } satisfies CoverSync, id)
+      } else if (!existing?.pending && messageId > (existing?.messageId ?? 0)) {
+        writeCover(store, account, change.key, change.image)
+        store.put({ key: change.key, messageId } satisfies CoverSync, id)
+      }
+    }
+  })
+}
+
+export function queueLegacyCover(account: number, cover: AlbumCover) {
+  return write('preferences', store => {
+    const sync = store.get(coverSyncPrefix(account) + cover.key)
+    const local = store.get(albumCoverPrefix(account) + cover.key)
+    local.onsuccess = () => {
+      if (!sync.result && local.result?.image === cover.image) queueCover(store, account, cover.key, cover.image)
+    }
   })
 }
 
@@ -362,8 +405,14 @@ function rewriteAlbumPaths(prefs: IDBObjectStore, account: number, before: strin
         if (!before.every((part, index) => path[index] === part)) continue
         const next = [...after, ...path.slice(before.length)]
         const key = albumPathCoverKey(next)
-        prefs.delete(prefix + record.key)
-        prefs.put('label' in record ? { key, label: next.join(' / ') } : { ...record, key }, prefix + key)
+        if (key === record.key) continue
+        if ('label' in record) {
+          prefs.delete(prefix + record.key)
+          prefs.put({ key, label: next.join(' / ') }, prefix + key)
+        } else {
+          queueCover(prefs, account, record.key, null)
+          queueCover(prefs, account, key, record.image)
+        }
       }
     }
   }
@@ -610,8 +659,13 @@ export async function restoreTelegramIndex(account: number, backup: TelegramInde
     const coverKeys = new Set(rows.covers.result.map((cover: AlbumCover) => cover.key))
     for (const cover of backup.covers) {
       if (coverKeys.has(cover.key)) continue
-      prefs.add(cover, albumCoverPrefix(account) + cover.key)
-      importedCount++
+      const sync = prefs.get(coverSyncPrefix(account) + cover.key)
+      sync.onsuccess = () => {
+        // A locally known removal takes precedence over an older backup.
+        if (sync.result) return
+        prefs.add(cover, albumCoverPrefix(account) + cover.key)
+        importedCount++
+      }
     }
     const deletedKeys = new Set(rows.deletedAlbums.result.map((album: DeletedTelegramAlbum) => album.key))
     for (const album of backup.deletedAlbums) {

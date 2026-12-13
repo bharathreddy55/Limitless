@@ -383,7 +383,9 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
             }
             async resolvePeer(id) { if (id === -1000000000038) return {_:'inputPeerChannel',channelId:38}; throw Error('Unknown chat') }
             async getHistory(peer) { window.openedChat = peer.chatId ?? peer.channelId; return [] }
+            async *iterSearchMessages() {}
             async sendMedia(peer, media) {
+              if (media.fileName?.endsWith('.ltc')) throw Error('Fixture cover sync is offline')
               window.uploadDestinations ??= []
               window.uploadDestinations.push({ chat: peer === 'self' ? peer : peer.chatId ?? peer.channelId, mime: media.fileMime })
               throw Error('Fixture upload stopped before confirmation')

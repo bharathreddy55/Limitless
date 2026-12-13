@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
+import { build } from 'esbuild'
 
 test('migrates legacy albums, isolates account pickers, and restores organization backups', { timeout: 45000 }, async () => {
   const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
@@ -22,6 +23,8 @@ test('migrates legacy albums, isolates account pickers, and restores organizatio
         async getMe() { return { id: window.fixtureAccount } }
         async exportSession() { return 'fixture-session' }
         async *iterDialogs() {}
+        async *iterSearchMessages() {}
+        async getHistory() { return [] }
         async notifyLoggedOut() {}
         async destroy() {}
       }`,
@@ -126,5 +129,76 @@ test('migrates legacy albums, isolates account pickers, and restores organizatio
   } finally {
     await browser?.close()
     await server.close()
+  }
+})
+
+test('syncs legacy covers, retries a dropped acknowledgement, and keeps removals across site addresses', async () => {
+  const { outputFiles: [module] } = await build({
+    stdin: {
+      contents: "export * from './src/telegram/cover-sync'; export * from './src/storage'",
+      resolveDir: process.cwd(),
+    },
+    bundle: true, write: false, format: 'esm', platform: 'browser',
+  })
+  const chromiumBrowser = await chromium.launch({ executablePath: process.env.LIMITLESS_TEST_CHROMIUM })
+  try {
+    const context = await chromiumBrowser.newContext()
+    const messages = []
+    await context.exposeBinding('coverCloud', async (_, action, parameter) => {
+      if (action === 'list') return messages.map(({ payload, ...header }) => header)
+      if (action === 'download') return messages.find(message => message.id === parameter).payload
+      const id = messages.length + 1
+      const [, hash, operation] = /^limitless-cover-(\w+)-([\w-]+)\.ltc$/.exec(parameter.name)
+      messages.push({ id, name: parameter.name, hash, operation, payload: parameter.payload })
+      if (id === 1) throw new Error('Network dropped after Telegram received the upload')
+      return id
+    })
+    await context.route('https://*.limitless.test/**', route => route.request().url().endsWith('/cover.js')
+      ? route.fulfill({ contentType: 'text/javascript', body: module.text })
+      : route.fulfill({ contentType: 'text/html', body: '<title>Cover sync fixture</title>' }))
+    const previewPage = await context.newPage()
+    const productionPage = await context.newPage()
+    await previewPage.goto('https://preview.limitless.test/')
+    await productionPage.goto('https://production.limitless.test/')
+    const key = 'path:["Family","Photos"]'
+    const image = await previewPage.evaluate(async key => {
+      const storage = await import('/cover.js')
+      await storage.loadLibrary()
+      const image = document.createElement('canvas').toDataURL('image/jpeg')
+      const index = await storage.readTelegramIndex(17)
+      await storage.restoreTelegramIndex(17, { ...index, covers: [{ key, image }] })
+      return image
+    }, key)
+    async function sync(page, account = 17) {
+      return page.evaluate(async account => {
+        const { syncAlbumCovers, readAlbumCovers } = await import('/cover.js')
+        await syncAlbumCovers({
+          accountId: account,
+          async findCoverRecords() {
+            const latest = new Map()
+            const confirmed = new Map()
+            if (account === 17) for (const header of await window.coverCloud('list')) {
+              latest.set(header.hash, { ...header, media: header.id })
+              confirmed.set(header.operation, header)
+            }
+            return { latest, confirmed }
+          },
+          async downloadCoverRecord(id) { return new Blob([await window.coverCloud('download', id)]) },
+          async publishCoverRecord(file) { return window.coverCloud('publish', { name: file.name, payload: await file.text() }) },
+        }, new AbortController().signal)
+        return readAlbumCovers(account)
+      }, account)
+    }
+    await assert.rejects(() => sync(previewPage), /Network dropped/)
+    assert.deepEqual(await sync(previewPage), [{ key, image }])
+    assert.equal(messages.length, 1)
+    assert.deepEqual(await sync(productionPage), [{ key, image }])
+    assert.deepEqual(await sync(productionPage, 29), [])
+    await productionPage.evaluate(async key => (await import('/cover.js')).saveTelegramCover(17, key), key)
+    assert.deepEqual(await sync(productionPage), [])
+    assert.deepEqual(await sync(previewPage), [])
+    assert.equal(messages.length, 2)
+  } finally {
+    await chromiumBrowser.close()
   }
 })

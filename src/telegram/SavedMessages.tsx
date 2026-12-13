@@ -6,7 +6,7 @@ import { FileList, MediaGallery } from '../Gallery'
 import { deviceName, nativeDevice, importDeviceSetup, isAndroidApp, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, videoMime, type Folder, type Theme } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, clearImageCopy, createTelegramAlbum, addTelegramSubgroup, editFolder, editTelegramSubgroup, ensureTelegramAlbumPath, finishImageMove, moveAlbumPath, readImageCopy, rememberImageCopy, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
-  updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
+  readAlbumCovers, updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail } from './SavedDetails'
@@ -19,6 +19,7 @@ import { albumLabel, chatDisplayTitle, telegramAlbumPath } from './album-title'
 import { albumDestinations, isAlbumPath, type AlbumDestination } from './album-destinations'
 import { albumsHome, currentAlbumRoute, forgetAlbumRoute, recordAlbumRoute, type AlbumRoute } from './album-history'
 import { makeAlbumCover } from './album-cover'
+import { syncAlbumCovers } from './cover-sync'
 import { formatAlbumPhotos } from './album-photo-counts'
 import { useTelegramPhotoCounts } from './useTelegramPhotoCounts'
 import type { ArchivedChat } from './saved-client'
@@ -129,6 +130,9 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const mediaPicker = useRef<HTMLInputElement>(null)
   const coverPicker = useRef<HTMLInputElement>(null)
   const [covers, setCovers] = useState(new Map<string, string>())
+  const [coverSyncFailed, setCoverSyncFailed] = useState(false)
+  const coverSyncTask = useRef<Promise<boolean>>(Promise.resolve(true))
+  const coverSyncAbort = useRef<AbortController | undefined>(undefined)
   const heading = useRef<HTMLHeadingElement>(null)
   const contentPane = useRef<HTMLDivElement>(null)
   const answerField = useRef<HTMLInputElement>(null)
@@ -269,7 +273,12 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     else fallback()
   })
 
-  const organizationBackup = useOrganizationBackup({ session, run, refreshOrganization, setNotice })
+  const organizationBackup = useOrganizationBackup({ session, run, refreshOrganization: async account => {
+    const index = await refreshOrganization(account)
+    const client = session.current
+    if (client?.accountId === account) void syncCovers(client)
+    return index
+  }, setNotice })
   const { photoCounts, refreshPhotoCounts } = useTelegramPhotoCounts(session, connected, archivedChats, groups)
 
   useEffect(() => {
@@ -278,6 +287,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       alive.current = false
       sendAbort.current?.abort()
       photoPageRequest.current?.abort()
+      coverSyncAbort.current?.abort()
       const client = session.current
       session.current = null
       void client?.close(false).catch(() => {})
@@ -374,6 +384,31 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     return index
   }
 
+  function syncCovers(client: SavedSession) {
+    const previous = coverSyncTask.current
+    const task = previous.then(async () => {
+      if (!alive.current || session.current !== client) return false
+      const controller = new AbortController()
+      coverSyncAbort.current = controller
+      try {
+        await syncAlbumCovers(client, AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]))
+        const updated = await readAlbumCovers(client.accountId)
+        if (alive.current && session.current === client) {
+          setCovers(new Map(updated.map(({ key, image }) => [key, image])))
+          setCoverSyncFailed(false)
+        }
+        return true
+      } catch {
+        if (alive.current && session.current === client) setCoverSyncFailed(true)
+        return false
+      } finally {
+        if (coverSyncAbort.current === controller) coverSyncAbort.current = undefined
+      }
+    })
+    coverSyncTask.current = task
+    return task
+  }
+
   async function onAuthorized(client: SavedSession, restored = false) {
     if (!alive.current) { await client.close(false); return }
     try {
@@ -394,6 +429,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         }
       }
       await refreshOrganization(client.accountId)
+      void syncCovers(client)
     } finally {
       setChallenge(undefined)
       setConnected(true)
@@ -488,6 +524,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   }
 
   function resetWorkspace() {
+    coverSyncAbort.current?.abort()
+    setCoverSyncFailed(false)
     forgetAlbumRoute()
     setRouteToOpen(undefined)
     setAlbumChange(undefined)
@@ -585,6 +623,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         }
       } else await refresh(client)
       setNotice(`${reconnect ? 'Reconnected to the same Telegram account. ' : ''}${name} refreshed.`)
+      void syncCovers(client)
     })
   }
 
@@ -644,7 +683,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         else next.delete(coverKey)
         return next
       })
-      setNotice(image ? 'Album cover saved on this device.' : 'Album cover removed.')
+      setNotice(image ? 'Album cover saved.' : 'Album cover removed.')
+      void syncCovers(client)
     })
   }
 
@@ -1275,6 +1315,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         return edited ? { ...chat, title: edited.after } : chat
       }))
       const index = await refreshOrganization(account)
+      void syncCovers(client)
       if (!editableFolder && !editableGroup) {
         const absolutePath = archiveChat ? nextPath.slice(0, -1) : nextPath
         let anchor: { id: string | null; depth: number } = { id: null, depth: 0 }
@@ -1453,6 +1494,9 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       </div>
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
+    {coverSyncFailed && <p className="feedback saved-feedback" role="status">
+      Album covers couldn’t sync with Telegram. Choose Refresh to retry. Local cover changes are kept on this device.
+    </p>}
     {error && !selected && !creatingAlbum && !confirmDelete && !imagesToDelete && !albumChange && <p className="error banner saved-feedback" role="alert">{error}</p>}
     {coverKey && <section className="album-management-panel" aria-label="Manage album">
       <h2>Manage album</h2>
