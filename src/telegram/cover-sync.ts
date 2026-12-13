@@ -1,14 +1,18 @@
 import { applySyncedCover, queueLegacyCover, readAlbumCovers, readCoverSync, type CoverChange } from '../storage'
 import type { SavedCoverRecord, SavedSession } from './saved-client'
 import { describeFailure, TelegramError } from './connection'
+import { tl } from '@mtcute/web'
 
 export const coverCaption = 'Limitless album cover sync v1'
 export const coverFilePattern = /^limitless-cover-([0-9a-f]{64})-([0-9a-f-]{36})\.ltc$/
 export const coverSizeLimit = 2 * 1024 * 1024
 
-export function coverSyncError(reason: unknown, action: string) {
+export function coverSyncError(reason: unknown, action: string, stage?: string) {
   const detail = describeFailure(reason, '', 'production')
-  return new TelegramError(detail ? `${action}. ${detail}` : `${action}.`)
+  if (detail) return new TelegramError(`${action}. ${detail}`)
+  const code = tl.RpcError.is(reason) ? String(reason.code)
+    : reason instanceof TypeError ? 'TYPE' : reason instanceof RangeError ? 'RANGE' : 'UNKNOWN'
+  return new TelegramError(stage ? `${action} (${stage}-${code}).` : `${action}.`)
 }
 
 async function coverHash(key: string) {
@@ -35,11 +39,14 @@ export async function parseCoverRecord(blob: Blob, name: string): Promise<CoverC
 export async function syncAlbumCovers(client: SavedSession, signal: AbortSignal) {
   const account = client.accountId
   const [remote, local] = await Promise.all([
-    client.findCoverRecords(signal).catch(reason => { throw coverSyncError(reason, 'Couldn’t find album covers in Saved Messages') }),
+    client.findCoverRecords(signal).catch(reason => {
+      if (reason instanceof TelegramError) throw reason
+      throw coverSyncError(reason, 'Couldn’t find album covers in Saved Messages', 'COVER-LOOKUP')
+    }),
     readCoverSync(account),
   ])
   const known = new Map(await Promise.all(local.map(async row => [await coverHash(row.key), row] as const)))
-  let failure: TelegramError | undefined
+  let failure = remote.warning
   async function receive(record: SavedCoverRecord) {
     try {
       const change = await parseCoverRecord(await client.downloadCoverRecord(record.media, signal), record.name)
@@ -56,8 +63,10 @@ export async function syncAlbumCovers(client: SavedSession, signal: AbortSignal)
     await receive(record)
   }
 
-  for (const cover of await readAlbumCovers(account)) {
-    if (!remote.latest.has(await coverHash(cover.key))) await queueLegacyCover(account, cover)
+  if (!remote.warning) {
+    for (const cover of await readAlbumCovers(account)) {
+      if (!remote.latest.has(await coverHash(cover.key))) await queueLegacyCover(account, cover)
+    }
   }
   for (const { pending } of await readCoverSync(account)) {
     signal.throwIfAborted()

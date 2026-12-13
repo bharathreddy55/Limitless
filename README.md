@@ -7,7 +7,7 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 | Platform | Access |
 | --- | --- |
 | Web | [Open Limitless Production](https://limitless-tan.vercel.app/) |
-| Android | [Download Limitless Android Beta 16 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v16/limitless-beta-16.apk) · [Installation and setup](#run-the-android-app) |
+| Android | [Download Limitless Android Beta 17 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v17/limitless-beta-17.apk) · [Installation and setup](#run-the-android-app) |
 | iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
 
 The Android download is a signed beta build for Android 7 or later. The iOS project can be installed from Xcode on a device signed by your Apple team.

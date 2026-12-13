@@ -1,4 +1,4 @@
-import { InputMedia, Long, Photo, RawDocument, networkMiddlewares, tl, type Chat, type FileLocation, type Message, type TelegramClient } from '@mtcute/web'
+import { FileLocation, InputMedia, Long, Photo, RawDocument, networkMiddlewares, tl, type Chat, type Message, type TelegramClient } from '@mtcute/web'
 import { createConnection, isExpiredTelegramSession, TelegramError } from './connection'
 import { deviceName, nativeDevice, isNativeApp } from '../native-device'
 import { fileKind, photoMime, type RemoteDisplayFile } from '../library'
@@ -6,7 +6,7 @@ import type { TelegramChatAddress } from '../storage'
 import { encryptedIndexCaption, encryptedIndexFilename, encryptedIndexSizeLimit } from './encrypted-index'
 import { canResumeUpload, createUploadParts } from './resumable-upload'
 import type { PhotoCount } from './album-photo-counts'
-import { coverCaption, coverFilePattern, coverSizeLimit } from './cover-sync'
+import { coverCaption, coverFilePattern, coverSizeLimit, coverSyncError } from './cover-sync'
 
 const PAGE_SIZE = 30
 export const downloadLimit = 100 * 1024 * 1024
@@ -68,53 +68,88 @@ function isEncryptedIndexMessage(accountId: number, message: Message) {
     message.media instanceof RawDocument && message.media.fileName === encryptedIndexFilename
 }
 
-function coverRecord(accountId: number, message: Message) {
-  const raw = message.raw
-  // Saved Messages responses need not include a full user object for the account itself.
-  if (raw._ !== 'message' || raw.peerId._ !== 'peerUser' || raw.peerId.userId !== accountId
-    || raw.message !== coverCaption || raw.media?._ !== 'messageMediaDocument') return
-  const media = message.media
-  if (!(media instanceof RawDocument)) return
-  const name = media.fileName
+function coverRecord(accountId: number, message: tl.TypeMessage) {
+  if (message._ !== 'message' || message.peerId._ !== 'peerUser' || message.peerId.userId !== accountId
+    || message.message !== coverCaption || message.media?._ !== 'messageMediaDocument') return
+  const document = message.media.document
+  if (document?._ !== 'document') return
+  const name = document.attributes.find(attribute => attribute._ === 'documentAttributeFilename')?.fileName
   const match = name && coverFilePattern.exec(name)
-  if (match && name) return { id: message.id, hash: match[1], operation: match[2], name, media }
+  if (!match || !name) return
+  const media = new FileLocation({
+    _: 'inputDocumentFileLocation', id: document.id, accessHash: document.accessHash,
+    fileReference: document.fileReference, thumbSize: '',
+  }, document.size, document.dcId)
+  return { id: message.id, hash: match[1], operation: match[2], name, media }
 }
 
 export type SavedCoverRecord = NonNullable<ReturnType<typeof coverRecord>>
 
-export async function findSavedCoverRecords(client: Pick<TelegramClient, 'getHistory' | 'iterSearchMessages'>, account: number, signal: AbortSignal) {
+export async function findSavedCoverRecords(client: Pick<TelegramClient, 'call'>, account: number, signal: AbortSignal) {
   const latest = new Map<string, SavedCoverRecord>()
   const confirmed = new Map<string, SavedCoverRecord>()
-  function collect(message: Message) {
-    signal.throwIfAborted()
-    const record = coverRecord(account, message)
-    if (!record) return
-    if (record.id > (latest.get(record.hash)?.id ?? 0)) latest.set(record.hash, record)
-    if (record.id > (confirmed.get(record.operation)?.id ?? 0)) confirmed.set(record.operation, record)
+  function collect(messages: tl.TypeMessage[]) {
+    for (const message of messages) {
+      const record = coverRecord(account, message)
+      if (!record) continue
+      if (record.id > (latest.get(record.hash)?.id ?? 0)) latest.set(record.hash, record)
+      if (record.id > (confirmed.get(record.operation)?.id ?? 0)) confirmed.set(record.operation, record)
+    }
   }
-  const limit = 100
-  let page = await client.getHistory('self', { limit })
-  page.forEach(collect)
-  if (page.length === limit) {
-    try {
-      for await (const message of client.iterSearchMessages({
-        chatId: 'self', query: coverCaption, filter: { _: 'inputMessagesFilterDocument' },
-      })) collect(message)
-    } catch (reason) {
+  const peer = { _: 'inputPeerSelf' } as const
+  async function scan(search: boolean, offsetId = 0, firstPageOnly = false): Promise<number> {
+    for (;;) {
       signal.throwIfAborted()
-      if (isExpiredTelegramSession(reason) || (tl.RpcError.is(reason) && reason.code === 420)) throw reason
-      // Cover writes can still sync when Telegram’s text search is unavailable.
-      while (page.length === limit && page.next) {
-        const offset = page.next
-        page = await client.getHistory('self', { limit, offset })
-        if (page.next && page.next.id >= offset.id) throw new TelegramError('Telegram didn’t advance through Saved Messages.')
-        page.forEach(collect)
-        signal.throwIfAborted()
+      const paging = { peer, offsetId, addOffset: 0, limit: PAGE_SIZE, maxId: 0, minId: 0, hash: Long.ZERO }
+      const options = { abortSignal: signal }
+      const page = search
+        ? await client.call({ _: 'messages.search', ...paging, q: coverCaption,
+          filter: { _: 'inputMessagesFilterDocument' }, minDate: 0, maxDate: 0 }, options)
+        : await client.call({ _: 'messages.getHistory', ...paging, offsetDate: 0 }, options)
+      if (!('messages' in page) || !Array.isArray(page.messages)) throw new TelegramError('Telegram returned an incomplete history response.')
+      collect(page.messages)
+      if (page._ === 'messages.messages' || !page.messages.length) return 0
+      const next = page.messages.reduce((oldest, message) => Math.min(oldest, message.id), Infinity)
+      if (next <= 0 || next >= (offsetId || Infinity)) throw new TelegramError('Telegram didn’t advance through Saved Messages.')
+      if (firstPageOnly) return next
+      offsetId = next
+    }
+  }
+
+  function checkBlockingError(reason: unknown) {
+    signal.throwIfAborted()
+    if (isExpiredTelegramSession(reason) || (tl.RpcError.is(reason) && reason.code === 420)) throw reason
+  }
+
+  let older: number
+  try {
+    older = await scan(false, 0, true)
+  } catch (reason) {
+    checkBlockingError(reason)
+    const warning = coverSyncError(reason, 'Couldn’t read recent Saved Messages', 'COVER-HISTORY')
+    // Search still recovers indexed covers when the history request fails.
+    try {
+      await scan(true)
+    } catch (reason) {
+      checkBlockingError(reason)
+      if (!latest.size) throw coverSyncError(reason, 'Couldn’t read or search Saved Messages', 'COVER-LOOKUP')
+    }
+    return { latest, confirmed, warning }
+  }
+  if (older) {
+    try {
+      await scan(true)
+    } catch (reason) {
+      checkBlockingError(reason)
+      try {
+        await scan(false, older)
+      } catch (reason) {
+        checkBlockingError(reason)
+        return { latest, confirmed, warning: coverSyncError(reason, 'Couldn’t finish reading older Saved Messages', 'COVER-OLDER') }
       }
     }
   }
-  signal.throwIfAborted()
-  return { latest, confirmed }
+  return { latest, confirmed, warning: undefined }
 }
 
 function savedFile(accountId: number, message: Message, source: FileSource): SavedFile | undefined {
@@ -363,12 +398,12 @@ export async function createSavedSession() {
       const hex = operation.replaceAll('-', '')
       const id = { low: parseInt(hex.slice(0, 8), 16) | 0, high: parseInt(hex.slice(8, 16), 16) | 0 }
       const message = await sendDocument(file, id, null, signal, { caption: coverCaption })
-      const record = coverRecord(connection.accountId, message)
+      const record = coverRecord(connection.accountId, message.raw)
       if (record?.name !== file.name) throw new TelegramError('Telegram did not confirm the album cover.')
       return record.id
     },
 
-    downloadCoverRecord(media: RawDocument, signal: AbortSignal) {
+    downloadCoverRecord(media: FileLocation, signal: AbortSignal) {
       return downloadWithin(media, 'application/octet-stream', coverSizeLimit, signal, 30000)
     },
 
@@ -458,7 +493,7 @@ export async function createSavedSession() {
       const page = await client.getHistory(peer, { limit: PAGE_SIZE, offset })
       signal?.throwIfAborted()
       const files = page.flatMap((message) => {
-        if (!source && (isEncryptedIndexMessage(account, message) || coverRecord(account, message))) return []
+        if (!source && (coverRecord(account, message.raw) || isEncryptedIndexMessage(account, message))) return []
         const file = savedFile(account, message, source)
         return file ? [file] : []
       })

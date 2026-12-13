@@ -341,6 +341,7 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
           body: `export class TelegramClient {
             async call(request) {
               if (request._ === 'help.getConfig') return {testMode:false}
+              if (request._ === 'messages.getHistory') return {_: 'messages.messages', messages: []}
               if (request._ === 'messages.getSearchCounters') {
                 const id = request.peer.chatId ?? request.peer.channelId
                 window.photoCountRequests ??= {}

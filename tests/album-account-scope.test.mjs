@@ -17,7 +17,11 @@ test('migrates legacy albums, isolates account pickers, and restores organizatio
     await context.route('**/assets/client-constructor-*.js', route => route.fulfill({
       contentType: 'text/javascript',
       body: `export class TelegramClient {
-        async call(request) { return request._ === 'help.getConfig' ? { testMode: false } : [] }
+        async call(request) {
+          if (request._ === 'help.getConfig') return { testMode: false }
+          if (request._ === 'messages.getHistory') return { _: 'messages.messages', messages: [] }
+          return []
+        }
         async sendCode() { return { type: 'app', phoneCodeHash: 'fixture' } }
         async signIn() { return { id: window.fixtureAccount } }
         async getMe() { return { id: window.fixtureAccount } }
@@ -139,7 +143,6 @@ test('syncs covers across site addresses and falls back when Telegram search fai
         export * from './src/telegram/cover-sync'
         export * from './src/storage'
         export { findSavedCoverRecords } from './src/telegram/saved-client'
-        export { Message, PeersIndex } from '@mtcute/web'
       `,
       resolveDir: process.cwd(),
     },
@@ -205,29 +208,39 @@ test('syncs covers across site addresses and falls back when Telegram search fai
     assert.equal(messages.length, 2)
 
     const result = await productionPage.evaluate(async ({ name, operation }) => {
-      const { coverCaption, findSavedCoverRecords, Message, PeersIndex } = await import('/cover.js')
-      const peers = PeersIndex.from({ chats: [], users: [] })
+      const { coverCaption, findSavedCoverRecords } = await import('/cover.js')
       const document = { _: 'document', size: 100, attributes: [{ _: 'documentAttributeFilename', fileName: name }] }
-      const record = (id, userId) => new Message({
+      const record = (id, userId) => ({
         _: 'message', id, peerId: { _: 'peerUser', userId }, message: coverCaption,
         media: { _: 'messageMediaDocument', document }, date: 1,
-      }, peers)
+      })
       const calls = []
       const matches = await findSavedCoverRecords({
-        async getHistory(_, { offset }) {
-          calls.push(offset?.id ?? 0)
-          if (offset) return [record(10, 17), record(11, 29)]
-          const recent = Array.from({ length: 100 }, (_, i) => ({
-            raw: { _: 'message', peerId: { _: 'peerUser', userId: 17 }, message: `Ordinary message ${i}` },
+        async call(request) {
+          calls.push([request._, request.offsetId])
+          if (request._ === 'messages.search') throw new Error('Search unavailable')
+          if (request.offsetId) return { _: 'messages.messages', messages: [record(10, 17), record(11, 29)] }
+          // Telegram can return a short slice with older messages still available.
+          const recent = Array.from({ length: 5 }, (_, i) => ({
+            _: 'message', id: 16 - i, peerId: { _: 'peerUser', userId: 17 }, message: `Ordinary message ${i}`,
             get media() { throw new Error('Unrelated media should not be parsed') },
           }))
-          return Object.assign(recent, { next: { id: 12, date: 1 } })
+          return { _: 'messages.messagesSlice', messages: recent }
         },
-        async *iterSearchMessages() { throw new Error('Search unavailable') },
       }, 17, new AbortController().signal)
-      return { calls, id: matches.confirmed.get(operation)?.id, count: matches.latest.size }
+      const searchOnly = await findSavedCoverRecords({
+        async call(request) {
+          if (request._ === 'messages.getHistory') throw new TypeError('Unclassified local failure')
+          return { _: 'messages.messages', messages: [record(10, 17)] }
+        },
+      }, 17, new AbortController().signal)
+      return { calls, id: matches.confirmed.get(operation)?.id, count: matches.latest.size,
+        recoveredFromSearch: searchOnly.latest.size, warning: searchOnly.warning?.message }
     }, messages[0])
-    assert.deepEqual(result, { calls: [0, 12], id: 10, count: 1 })
+    assert.deepEqual(result, {
+      calls: [['messages.getHistory', 0], ['messages.search', 0], ['messages.getHistory', 12]],
+      id: 10, count: 1, recoveredFromSearch: 1, warning: 'Couldn’t read recent Saved Messages (COVER-HISTORY-TYPE).',
+    })
   } finally {
     await chromiumBrowser.close()
   }
