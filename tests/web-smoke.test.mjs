@@ -400,9 +400,39 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await shared.route('**/assets/client-constructor-*.js', route => route.fulfill({
           contentType: 'text/javascript',
           body: `export class TelegramClient {
+            async getPrimaryDcId() { return 2 }
             async call(request) {
               if (request._ === 'help.getConfig') return {testMode:false}
               if (request._ === 'messages.getHistory') return {_: 'messages.messages', messages: []}
+              if (request._ === 'upload.saveFilePart') {
+                window.fixtureParts ??= new Map()
+                const id = String(request.fileId)
+                const parts = window.fixtureParts.get(id) ?? new Map()
+                parts.set(request.filePart, request.bytes.length)
+                window.fixtureParts.set(id, parts)
+                parts.calls = (parts.calls ?? 0) + 1
+                return true
+              }
+              if (request._ === 'messages.sendMedia') {
+                const media = request.media
+                const chat = request.peer.chatId ?? request.peer.channelId ?? 'self'
+                const parts = window.fixtureParts.get(String(media.file.id))
+                if (!parts || parts.size !== media.file.parts) throw Error('Cannot send without acknowledged file parts')
+                if (chat !== 'self') {
+                  window.uploadDestinations ??= []
+                  window.uploadDestinations.push({ chat, mime: media.mimeType, randomId: String(request.randomId), partCalls: parts.calls })
+                  if (window.uploadDestinations.length === 1) throw Error('Fixture connection closed before confirmation')
+                }
+                const size = [...parts.values()].reduce((total, bytes) => total + bytes, 0)
+                return {
+                  _: 'updateShortSentMessage', id: window.fixtureMessageId = (window.fixtureMessageId ?? 500) + 1,
+                  out: true, date: 1730000000,
+                  media: { _: 'messageMediaDocument', document: {
+                    _: 'document', id: media.file.id, accessHash: media.file.id, fileReference: new Uint8Array(),
+                    mimeType: media.mimeType, size, dcId: 2, attributes: media.attributes,
+                  } },
+                }
+              }
               if (request._ === 'messages.getSearchCounters') {
                 const id = request.peer.chatId ?? request.peer.channelId
                 window.photoCountRequests ??= {}
@@ -446,12 +476,6 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
             async resolvePeer(id) { if (id === -1000000000038) return {_:'inputPeerChannel',channelId:38}; throw Error('Unknown chat') }
             async getHistory(peer) { window.openedChat = peer.chatId ?? peer.channelId; return [] }
             async *iterSearchMessages() {}
-            async sendMedia(peer, media) {
-              if (media.fileName?.endsWith('.ltc')) throw Error('Fixture cover sync is offline')
-              window.uploadDestinations ??= []
-              window.uploadDestinations.push({ chat: peer === 'self' ? peer : peer.chatId ?? peer.channelId, mime: media.fileMime })
-              throw Error('Fixture upload stopped before confirmation')
-            }
             async notifyLoggedOut() {}
             async destroy() {}
           }`,
@@ -664,8 +688,13 @@ test('web and native sign-in and narrow-screen library controls remain usable', 
         await albumPicker.setInputFiles([videoUpload, photoUpload])
         const importedUpload = first.getByRole('region', { name: 'Upload to Kotitheerdham Temple' })
         await importedUpload.getByRole('button', { name: 'Send 2 files to Kotitheerdham Temple', exact: true }).click()
-        await importedUpload.getByRole('button', { name: 'Retry same transfer', exact: true }).waitFor()
-        assert.deepEqual(await first.evaluate(() => window.uploadDestinations), [{ chat: 37, mime: 'video/quicktime' }])
+        await importedUpload.getByRole('button', { name: 'Resume upload', exact: true }).click()
+        await first.getByRole('status').filter({ hasText: 'Telegram confirmed 2 of 2 files' }).waitFor()
+        const attempts = await first.evaluate(() => window.uploadDestinations)
+        assert.deepEqual(attempts.map(({ chat, mime }) => [chat, mime]), [[37, 'video/quicktime'], [37, 'video/quicktime'], [37, 'image/png']])
+        assert.equal(attempts[1].partCalls, attempts[0].partCalls)
+        assert.equal(attempts[1].randomId, attempts[0].randomId)
+        assert.notEqual(attempts[2].randomId, attempts[1].randomId)
         await importedUpload.getByRole('button', { name: 'Dismiss', exact: true }).click()
         assert.ok(await first.getByRole('group', { name: 'Workspace actions' }).getByText('Account', { exact: true }).isVisible())
         await addCover(1024, 384)

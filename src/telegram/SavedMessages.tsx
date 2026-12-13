@@ -9,7 +9,7 @@ import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, 
 import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, clearImageCopy, createTelegramAlbum, addTelegramSubgroup, editFolder, editTelegramSubgroup, ensureTelegramAlbumPath, finishImageMove, moveAlbumPath, readImageCopy, rememberImageCopy, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
   readAlbumCovers, updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
-import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
+import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, UploadConfirmationPending, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail, SavedVideoHover } from './SavedDetails'
 import { BatchDownload } from './BatchDownload'
 import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
@@ -946,9 +946,10 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
             setTagFilter('')
             if (jobs.length === 1) setNotice(`Telegram confirmed ${file.name} in ${sourceName} (#${file.messageId}).`)
           } catch (reason) {
-            if (isDuplicateUpload(reason)) {
+            if (isDuplicateUpload(reason) || reason instanceof UploadConfirmationPending) {
               update('uncertain')
-              setNotice('Telegram has already seen this upload ID. Refresh the current chat to check for the file.')
+              setNotice(reason instanceof UploadConfirmationPending ? reason.message
+                : 'Telegram has already seen this upload ID. Refresh the current chat to check for the file.')
             } else if (controller.signal.aborted) {
               if (controller.signal.reason === pausedUpload) {
                 update('paused')
