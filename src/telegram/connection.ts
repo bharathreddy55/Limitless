@@ -29,6 +29,17 @@ export function isExpiredTelegramSession(error: unknown) {
     (error.code === 401 || ['AUTH_KEY_DUPLICATED', 'SESSION_REVOKED', 'AUTH_KEY_UNREGISTERED', 'SESSION_EXPIRED'].includes(error.text)))
 }
 
+export function telegramWaitSeconds(error: unknown) {
+  if (!tl.RpcError.is(error) || error.code !== tl.RpcError.FLOOD) return
+  const wait = /^(?:FLOOD_WAIT|FLOOD_PREMIUM_WAIT|SLOWMODE_WAIT|FLOOD_TEST_PHONE_WAIT)_(\d+|%d)$/.exec(error.text)
+  if (!wait) return
+  // mtcute replaces the numeric suffix with %d and stores the actual delay on the error.
+  const seconds = wait[1] === '%d' ? (error as { seconds?: number }).seconds : Number(wait[1])
+  if (typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 2_147_483_647) {
+    return Math.max(1, seconds)
+  }
+}
+
 function normalizePhone(input: string) {
   const phone = input.trim().replace(/[\s().-]/g, '')
   if (!/^\+[1-9]\d{1,14}$/.test(phone)) {
@@ -48,8 +59,9 @@ export function describeFailure(error: unknown, fallback: string, environment: T
     return `Use a phone number already registered for a ${account}.`
   }
   if (tl.RpcError.is(error)) {
-    const wait = /^FLOOD_WAIT_(\d+)$/.exec(error.text)
-    if (wait) return `Telegram asks you to wait ${wait[1]} seconds before trying again.`
+    const wait = telegramWaitSeconds(error)
+    if (wait !== undefined) return `Telegram asks you to wait ${wait} seconds before trying again.`
+    if (error.code === tl.RpcError.FLOOD) return 'Telegram rate-limited this request without giving a retry time. Wait before resuming.'
     if (error.text === 'API_ID_INVALID') return 'Telegram rejected the API ID or API hash. Check them in API development tools.'
     if (['SESSION_REVOKED', 'AUTH_KEY_UNREGISTERED', 'SESSION_EXPIRED'].includes(error.text)) {
       return 'This session is no longer authorized. Sign out and sign in again.'

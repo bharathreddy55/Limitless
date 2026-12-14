@@ -1,5 +1,5 @@
 import { FileLocation, Long, Message, PeersIndex, Photo, RawDocument, getMarkedPeerId, networkMiddlewares, tl, type Chat, type TelegramClient } from '@mtcute/web'
-import { createConnection, describeFailure, isExpiredTelegramSession, TelegramError } from './connection'
+import { createConnection, describeFailure, isExpiredTelegramSession, telegramWaitSeconds, TelegramError } from './connection'
 import { deviceName, nativeDevice, isNativeApp } from '../native-device'
 import { fileKind, photoMime, type RemoteDisplayFile } from '../library'
 import type { TelegramChatAddress } from '../storage'
@@ -86,15 +86,22 @@ export async function sendUploadedDocument(client: Pick<TelegramClient, 'call'>,
       raw.media.document.id.eq(receipt.document!.id) && raw.media.document.size === file.size
   }
 
+  function ignoreUnavailableMessage(reason: unknown) {
+    if (isExpiredTelegramSession(reason) || telegramWaitSeconds(reason) !== undefined) throw reason
+  }
+
   async function recover() {
     if (receipt.messageId !== undefined) {
-      const raw = await uploadMessage(client, peer, receipt.messageId, signal).catch(() => undefined)
+      const raw = await uploadMessage(client, peer, receipt.messageId, signal).catch(ignoreUnavailableMessage)
       signal.throwIfAborted()
       if (raw && matches(raw)) return new Message(raw, new PeersIndex())
     }
     const before = receipt.lastMessageId
     if (before === undefined) return
-    const recent = await uploadHistory(client, peer, signal, before, PAGE_SIZE).catch(() => [])
+    const recent = await uploadHistory(client, peer, signal, before, PAGE_SIZE).catch(reason => {
+      ignoreUnavailableMessage(reason)
+      return []
+    })
     signal.throwIfAborted()
     const candidates = recent.filter(matches).filter(raw => raw.id > before)
     if (candidates.length === 1) return new Message(candidates[0], new PeersIndex())
@@ -121,7 +128,7 @@ export async function sendUploadedDocument(client: Pick<TelegramClient, 'call'>,
     receipt.document = prepared.document
   }
   if (!receipt.attempted) {
-    const recent = await uploadHistory(client, peer, signal, 0, 1).catch(() => undefined)
+    const recent = await uploadHistory(client, peer, signal, 0, 1).catch(ignoreUnavailableMessage)
     signal.throwIfAborted()
     if (recent) receipt.lastMessageId = recent.reduce((latest, message) => Math.max(latest, message.id), 0)
     receipt.attempted = true

@@ -9,6 +9,7 @@ import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, 
 import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, clearImageCopy, createTelegramAlbum, addTelegramSubgroup, editFolder, editTelegramSubgroup, ensureTelegramAlbumPath, finishImageMove, moveAlbumPath, readImageCopy, rememberImageCopy, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
   readAlbumCovers, updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
+import { withUploadCooldown } from './upload-cooldown'
 import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, UploadConfirmationPending, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail, SavedVideoHover } from './SavedDetails'
 import { BatchDownload } from './BatchDownload'
@@ -40,12 +41,24 @@ type Job = {
   transfer?: StagedUpload
   state: 'ready' | 'sending' | 'paused' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
 }
-type UploadQueue = { jobs: Job[]; index: number; progress: number; source: Parameters<SavedSession['createUpload']>[2]; mediaAlbumPath?: string[] }
+type UploadQueue = { jobs: Job[]; index: number; progress: number; waitUntil?: number; source: Parameters<SavedSession['createUpload']>[2]; mediaAlbumPath?: string[] }
 
 const pausedUpload = new DOMException('Upload paused', 'AbortError')
+const deferredCoverUpload = new DOMException('Cover sync deferred while files upload', 'AbortError')
 const uploadStateLabel: Record<Job['state'], string> = {
   ready: 'Waiting', sending: 'Sending', paused: 'Paused', failed: 'Retry needed',
   cancelled: 'Cancelled', confirmed: 'Confirmed', uncertain: 'Check in Telegram',
+}
+
+function UploadCooldown({ deadline }: { deadline: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000))
+  const remaining = seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`
+  return <p className="file-meta">Telegram rate-limited this batch. Resuming in <span aria-live="off">{remaining}</span>.</p>
 }
 
 function RetryCode({ retryAt, busy, onRetry }: { retryAt: number; busy: boolean; onRetry: () => void }) {
@@ -126,6 +139,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const session = useRef<SavedSession | null>(null)
   const pending = useRef(false)
   const sendAbort = useRef<AbortController | null>(null)
+  const uploadCooldown = useRef({ until: 0 })
+  const coverSyncDeferred = useRef(false)
   const photoPageRequest = useRef<AbortController | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const mediaPicker = useRef<HTMLInputElement>(null)
@@ -391,6 +406,11 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     const previous = coverSyncTask.current
     const task = previous.then(async () => {
       if (!alive.current || session.current !== client) return false
+      if (sendAbort.current || Date.now() < uploadCooldown.current.until) {
+        coverSyncDeferred.current = true
+        return false
+      }
+      coverSyncDeferred.current = false
       const controller = new AbortController()
       coverSyncAbort.current = controller
       const timeout = setTimeout(() => controller.abort(new DOMException('Cover sync timed out.', 'TimeoutError')), 120000)
@@ -399,6 +419,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         try {
           await syncAlbumCovers(client, controller.signal)
         } catch (reason) {
+          if (controller.signal.reason === deferredCoverUpload) return false
           failure = rpcFailure(reason, 'Couldn’t sync album covers with Telegram.')
         }
         const updated = await readAlbumCovers(client.accountId)
@@ -535,6 +556,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
 
   function resetWorkspace() {
     albumLocks.clear()
+    uploadCooldown.current.until = 0
+    coverSyncDeferred.current = false
     coverSyncAbort.current?.abort()
     setCoverSyncFailure('')
     forgetAlbumRoute()
@@ -900,21 +923,31 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       queue.jobs.slice(startIndex).some((item) => item.state === 'ready' && uploadNameError(item))) return
     const controller = new AbortController()
     sendAbort.current = controller
+    if (coverSyncAbort.current) {
+      coverSyncDeferred.current = true
+      coverSyncAbort.current.abort(deferredCoverUpload)
+    }
     const jobs = [...queue.jobs]
+    function withTelegramCooldown<T>(work: () => Promise<T>) {
+      return withUploadCooldown(uploadCooldown.current, controller.signal, work, waitUntil => {
+        setQueue(current => current && { ...current, waitUntil })
+      })
+    }
     void run(`Sending to ${sourceName}…`, 'Could not send the file. Retry the same transfer after checking your connection.', async () => {
       let changedChatId: number | undefined
       try {
         let target = queue.source
-        if (queue.mediaAlbumPath && !target) {
+        const mediaAlbumPath = queue.mediaAlbumPath
+        if (mediaAlbumPath && !target) {
           setBusy('Preparing the album’s Telegram chat…')
-          const folder = await ensureTelegramAlbumPath(client.accountId, queue.mediaAlbumPath)
-          const photos = await setUpAlbumPhotos(client, folder.id, queue.mediaAlbumPath)
+          const folder = await ensureTelegramAlbumPath(client.accountId, mediaAlbumPath)
+          const photos = await withTelegramCooldown(() => setUpAlbumPhotos(client, folder.id, mediaAlbumPath))
             .finally(() => refreshOrganization(client.accountId))
           if (insideArchive || albumId !== folder.id) {
             navigateAlbum(folder.id)
             recordAlbumRoute(client.accountId, { kind: 'albums', albumId: folder.id })
           }
-          await refresh(client, photos.peer)
+          await withTelegramCooldown(() => refresh(client, photos.peer))
           setSourceId(photos.id)
           target = photos.peer
           setBusy(`Sending to ${sourceName}…`)
@@ -928,16 +961,16 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           )
           function update(state: Job['state'], progress = 0) {
             jobs[index] = { ...item, name, transfer, state }
-            setQueue({ ...queue, jobs: [...jobs], index, progress, source: target })
+            setQueue({ ...queue, jobs: [...jobs], index, progress, source: target, waitUntil: undefined })
           }
           update('sending', Math.floor(100 * transfer.uploaded / item.file.size))
           try {
             controller.signal.throwIfAborted()
-            const file = await transfer.run(controller.signal, (sent, total) => {
+            const file = await withTelegramCooldown(() => transfer.run(controller.signal, (sent, total) => {
               if (controller.signal.aborted || total <= 0) return
               setQueue((current) => current?.index === index && current.jobs[index].state === 'sending'
                 ? { ...current, progress: Math.min(100, Math.floor(sent * 100 / total)) } : current)
-            })
+            }))
             setFiles((current) => mergeFiles(current, [file]))
             if (target && fileKind(file) === 'image') changedChatId = target.chatId
             update('confirmed', 100)
@@ -970,9 +1003,14 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           const confirmed = jobs.filter((item) => item.state === 'confirmed').length
           setNotice(`Telegram confirmed ${confirmed} of ${jobs.length} files in ${sourceName}.${confirmed < jobs.length ? ' Refresh the current chat to check the remaining files.' : ''}`)
         }
+      } catch (reason) {
+        if (!controller.signal.aborted) throw reason
+        setNotice(controller.signal.reason === pausedUpload ? 'Upload paused. You can resume this transfer.' : 'Transfer cancelled locally.')
+        setQueue(current => current && { ...current, waitUntil: undefined })
       } finally {
         sendAbort.current = null
         if (changedChatId !== undefined && session.current === client) refreshPhotoCounts(new Set([changedChatId]))
+        if (coverSyncDeferred.current && session.current === client && Date.now() >= uploadCooldown.current.until) void syncCovers(client)
       }
     })
   }
@@ -1641,7 +1679,11 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       {!multipleUploads && job?.state === 'ready' && <UploadFilename job={job} label="Filename"
         disabled={Boolean(busy)} onChange={(name) => renameUpload(0, name)} />}
       {!queue || !job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose files</button>
-        : job.state === 'sending' ? <div className="saved-progress">
+        : queue.waitUntil ? <div className="saved-actions">
+          <UploadCooldown deadline={queue.waitUntil} />
+          <button className="button" onClick={() => sendAbort.current?.abort(pausedUpload)}>Pause upload</button>
+          <button className="button" onClick={() => sendAbort.current?.abort()}>Cancel upload</button>
+        </div> : job.state === 'sending' ? <div className="saved-progress">
           <progress aria-label="Upload progress" max={100} value={queue.progress} />
           {uploaded > 0 && uploaded < job.file.size &&
             <button className="button" onClick={() => sendAbort.current?.abort(pausedUpload)}>Pause upload</button>}

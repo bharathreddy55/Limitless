@@ -7,7 +7,7 @@ Limitless manages files in Telegram Saved Messages and linked private subgroups.
 | Platform | Access |
 | --- | --- |
 | Web | [Open Limitless Production](https://limitless-tan.vercel.app/) |
-| Android | [Download Limitless Android Beta 22 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v22/limitless-beta-22.apk) · [Installation and setup](#run-the-android-app) |
+| Android | [Download Limitless Android Beta 23 (.apk)](https://github.com/bharathreddy55/Limitless/releases/download/android-beta-v23/limitless-beta-23.apk) · [Installation and setup](#run-the-android-app) |
 | iPhone and iPad | [Build and install with Xcode](#run-the-ios-app) |
 
 The Android download is a signed beta build for Android 7 or later. The iOS project can be installed from Xcode on a device signed by your Apple team.
@@ -124,6 +124,8 @@ If a download is interrupted after receiving complete chunks, keep the file deta
 After downloading, open **Verify download** in the file details and choose your original file. Limitless compares both SHA-256 checksums on your device and shows whether they match.
 
 For uploads up to 100 MiB, Limitless keeps the parts Telegram has acknowledged while the job stays open. **Pause upload** is available while there are parts left to send. Choose **Resume upload** to continue after pausing or losing the connection. If Telegram no longer has the staged parts, Limitless asks you to retry from the beginning.
+
+When Telegram reports a timed rate limit, Limitless shows a countdown and resumes the batch at the current file. Keep the tab or app open while it waits. You can also pause or cancel during the countdown.
 
 If an upload is awaiting verification, choose **Check upload** to look for the exact Telegram document in the destination chat.
 

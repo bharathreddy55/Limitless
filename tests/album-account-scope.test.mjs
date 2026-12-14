@@ -136,13 +136,16 @@ test('migrates legacy albums, isolates account pickers, and restores organizatio
   }
 })
 
-test('syncs covers across site addresses and falls back when Telegram search fails', async () => {
+test('recovers covers across site addresses and resumes a rate-limited upload batch', async () => {
   const { outputFiles: [module] } = await build({
     stdin: {
       contents: `
         export * from './src/telegram/cover-sync'
         export * from './src/storage'
         export { findSavedCoverRecords } from './src/telegram/saved-client'
+        export { withUploadCooldown } from './src/telegram/upload-cooldown'
+        export { describeFailure, telegramWaitSeconds } from './src/telegram/connection'
+        export { tl } from '@mtcute/web'
       `,
       resolveDir: process.cwd(),
     },
@@ -206,6 +209,44 @@ test('syncs covers across site addresses and falls back when Telegram search fai
     assert.deepEqual(await sync(productionPage), [])
     assert.deepEqual(await sync(previewPage), [])
     assert.equal(messages.length, 2)
+
+    const batch = await productionPage.evaluate(async () => {
+      const { withUploadCooldown, describeFailure, telegramWaitSeconds, tl } = await import('/cover.js')
+      const state = { until: 0 }
+      const controller = new AbortController()
+      const completed = []
+      const retried = []
+      const waits = []
+      const flood = text => tl.RpcError.fromTl({ errorCode: 420, errorMessage: text })
+      for (let image = 1; image <= 800; image++) {
+        await withUploadCooldown(state, controller.signal, async () => {
+          if ((image === 75 || image === 150) && !retried.includes(image)) {
+            retried.push(image)
+            throw flood(image === 75 ? 'FLOOD_WAIT_1' : 'FLOOD_PREMIUM_WAIT_1')
+          }
+          if (Date.now() < state.until) throw Error('Retried before the required wait')
+          completed.push(image)
+        }, deadline => { if (deadline) waits.push(image) })
+      }
+      const pause = new AbortController()
+      state.until = Date.now() + 10000
+      let paused = false
+      await withUploadCooldown(state, pause.signal, async () => { throw Error('Paused upload sent early') }, deadline => {
+        if (deadline) queueMicrotask(() => pause.abort())
+      }).catch(error => { paused = error.name === 'AbortError' })
+      return {
+        first: completed[0], last: completed.at(-1), total: completed.length, unique: new Set(completed).size,
+        retried, waits, paused, waitPreserved: state.until > Date.now(),
+        slowMode: telegramWaitSeconds(flood('SLOWMODE_WAIT_4')),
+        unknownHandled: telegramWaitSeconds(flood('FLOOD')) !== undefined,
+        detail: describeFailure(flood('FLOOD_WAIT_13'), 'Upload failed.', 'production'),
+      }
+    })
+    assert.deepEqual(batch, {
+      first: 1, last: 800, total: 800, unique: 800, retried: [75, 150], waits: [75, 150],
+      paused: true, waitPreserved: true, slowMode: 4, unknownHandled: false,
+      detail: 'Telegram asks you to wait 13 seconds before trying again.',
+    })
 
     const result = await productionPage.evaluate(async ({ name, operation }) => {
       const { coverCaption, findSavedCoverRecords } = await import('/cover.js')
