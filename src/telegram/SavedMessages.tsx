@@ -7,10 +7,12 @@ import { LockedAlbum, useAlbumLocks } from '../AlbumLock'
 import { deviceName, nativeDevice, importDeviceSetup, isAndroidApp, isNativeApp, type DeviceStatus } from '../native-device'
 import { fileKind, folderPaths, folderSegments, formatSize, isMedia, photoMime, videoMime, type Folder, type Theme } from '../library'
 import { albumChatCoverKey, albumPathCoverKey, albumEditError, claimImageCopy, clearImageCopy, createTelegramAlbum, addTelegramSubgroup, editFolder, editTelegramSubgroup, ensureTelegramAlbumPath, finishImageMove, moveAlbumPath, readImageCopy, rememberImageCopy, readTelegramIndex, readTelegramMetadata, readTelegramSubgroups, saveTelegramCover, setTelegramAlbumDeleted, telegramMessageLocation,
-  readAlbumCovers, updateTelegramMetadata, type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
+  readAlbumCovers, readSavedUpload, saveUploadBatch, takeSavedUpload, updateTelegramMetadata,
+  type DeletedTelegramAlbum, type TelegramMetadata, type TelegramSubgroup } from '../storage'
 import { codeInstructions, describeFailure, isExpiredTelegramSession, TelegramError, type CodeChallenge } from './connection'
 import { withUploadCooldown } from './upload-cooldown'
-import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, UploadConfirmationPending, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadId } from './saved-client'
+import type { SavedUploadBatch } from './upload-draft'
+import { createSavedSession, groupCreationRejected, isDuplicateUpload, newUploadId, UploadConfirmationPending, type HistoryOffset, type SavedFile, type SavedSession, type StagedUpload, type UploadCheckpoint, type UploadId } from './saved-client'
 import { SavedDetails, SavedThumbnail, SavedVideoHover } from './SavedDetails'
 import { BatchDownload } from './BatchDownload'
 import { LinkedSearch, type LinkedSearchMatch } from './LinkedSearch'
@@ -39,11 +41,13 @@ type Job = {
   file: File
   name: string
   transfer?: StagedUpload
+  checkpoint?: UploadCheckpoint
   state: 'ready' | 'sending' | 'paused' | 'failed' | 'cancelled' | 'confirmed' | 'uncertain'
 }
-type UploadQueue = { jobs: Job[]; index: number; progress: number; waitUntil?: number; source: Parameters<SavedSession['createUpload']>[2]; mediaAlbumPath?: string[] }
+type UploadQueue = { jobs: Job[]; index: number; progress: number; waitUntil?: number; source: Parameters<SavedSession['createUpload']>[2]; mediaAlbumPath?: string[]; priorCount?: number; priorConfirmed?: number }
 
 const pausedUpload = new DOMException('Upload paused', 'AbortError')
+const savedUpload = new DOMException('Upload saved for later', 'AbortError')
 const deferredCoverUpload = new DOMException('Cover sync deferred while files upload', 'AbortError')
 const uploadStateLabel: Record<Job['state'], string> = {
   ready: 'Waiting', sending: 'Sending', paused: 'Paused', failed: 'Retry needed',
@@ -171,6 +175,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
   const [creatingAlbum, setCreatingAlbum] = useState(false)
   const [offset, setOffset] = useState<HistoryOffset>()
   const [queue, setQueue] = useState<UploadQueue>()
+  const [savedBatch, setSavedBatch] = useState<SavedUploadBatch>()
   const [selection, setSelection] = useState<string>()
   const [photoNavigationMessage, setPhotoNavigationMessage] = useState('')
   const { rotations, rotate } = usePhotoRotations()
@@ -460,6 +465,14 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
         }
       }
       await refreshOrganization(client.accountId)
+      const batch = await readSavedUpload(client.accountId).catch(() => {
+        setError('Couldn’t read saved uploads from this device.')
+        return undefined
+      })
+      if (alive.current && session.current === client) {
+        setSavedBatch(batch)
+        uploadCooldown.current.until = Math.max(uploadCooldown.current.until, batch?.waitUntil ?? 0)
+      }
       void syncCovers(client)
     } finally {
       setChallenge(undefined)
@@ -595,6 +608,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     setImagesToDelete(undefined)
     organizationBackup.reset()
     setQueue(undefined)
+    setSavedBatch(undefined)
     setSearch('')
     setFilter('all')
     setTagFilter('')
@@ -917,17 +931,74 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     })
   }
 
-  function sendFiles(startIndex: number) {
+  function uploadRoute(): AlbumRoute {
+    if (archiveChat || archivePath.length) return { kind: 'archive', albumId, path: archivePath, chatId: archiveChat?.chatId }
+    if (sourceId !== undefined && !albumPhotos) return { kind: 'chat', sourceId }
+    return { kind: 'albums', albumId }
+  }
+
+  async function openSavedBatch(batch: SavedUploadBatch, discard = false) {
     const client = session.current
-    if (!client || !queue || !queue.jobs[startIndex] || pending.current ||
-      queue.jobs.slice(startIndex).some((item) => item.state === 'ready' && uploadNameError(item))) return
+    if (!client || queue || pending.current) return
+    if (!discard && JSON.stringify(uploadRoute()) !== JSON.stringify(batch.route)) {
+      recordAlbumRoute(client.accountId, batch.route)
+      setRouteToOpen(batch.route)
+      return
+    }
+    let claimed: SavedUploadBatch | undefined
+    await run(discard ? 'Removing saved upload…' : 'Loading saved upload…', 'Couldn’t open the saved upload on this device.', async () => {
+      claimed = await takeSavedUpload(client.accountId, batch.id)
+      setSavedBatch(undefined)
+      if (!claimed) throw new TelegramError('This saved upload was already opened or removed in another tab.')
+    })
+    if (!claimed || discard || session.current !== client) return
+    const restored: UploadQueue = {
+      jobs: claimed.files.map(file => ({ ...file, state: 'ready' })),
+      index: 0, progress: 0, source: claimed.source, mediaAlbumPath: claimed.mediaAlbumPath,
+      priorCount: claimed.priorCount, priorConfirmed: claimed.priorConfirmed,
+    }
+    uploadCooldown.current.until = Math.max(uploadCooldown.current.until, claimed.waitUntil)
+    setQueue(restored)
+    sendFiles(0, restored)
+  }
+
+  function sendFiles(startIndex: number, batch = queue) {
+    const client = session.current
+    if (!client || !batch || !batch.jobs[startIndex] || pending.current ||
+      batch.jobs.slice(startIndex).some((item) => item.state === 'ready' && uploadNameError(item))) return
     const controller = new AbortController()
     sendAbort.current = controller
     if (coverSyncAbort.current) {
       coverSyncDeferred.current = true
       coverSyncAbort.current.abort(deferredCoverUpload)
     }
-    const jobs = [...queue.jobs]
+    const jobs = [...batch.jobs]
+    const { mediaAlbumPath, priorCount = 0, priorConfirmed = 0 } = batch
+    const account = client.accountId
+    let target = batch.source
+    let route = uploadRoute()
+    async function saveRemaining(index: number) {
+      setBusy('Saving the remaining files on this device…')
+      const snapshot: SavedUploadBatch = {
+        id: crypto.randomUUID(), route, destination: sourceName, source: target, mediaAlbumPath,
+        files: jobs.slice(index).map(item => ({
+          id: item.id, name: uploadName(item), file: item.file, checkpoint: item.transfer?.checkpoint() ?? item.checkpoint,
+        })),
+        priorCount: priorCount + index,
+        priorConfirmed: priorConfirmed + jobs.slice(0, index).filter(item => item.state === 'confirmed').length,
+        waitUntil: uploadCooldown.current.until,
+      }
+      try {
+        await saveUploadBatch(account, snapshot)
+        setSavedBatch(snapshot)
+        setQueue(undefined)
+        setNotice('Upload saved on this device. You can close Limitless and resume later.')
+      } catch (reason) {
+        setError(reason instanceof DOMException && reason.name === 'QuotaExceededError'
+          ? 'This device ran out of storage while saving the upload. The batch is still here.'
+          : 'Couldn’t save the upload on this device. The batch is still here.')
+      }
+    }
     function withTelegramCooldown<T>(work: () => Promise<T>) {
       return withUploadCooldown(uploadCooldown.current, controller.signal, work, waitUntil => {
         setQueue(current => current && { ...current, waitUntil })
@@ -936,8 +1007,6 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
     void run(`Sending to ${sourceName}…`, 'Could not send the file. Retry the same transfer after checking your connection.', async () => {
       let changedChatId: number | undefined
       try {
-        let target = queue.source
-        const mediaAlbumPath = queue.mediaAlbumPath
         if (mediaAlbumPath && !target) {
           setBusy('Preparing the album’s Telegram chat…')
           const folder = await ensureTelegramAlbumPath(client.accountId, mediaAlbumPath)
@@ -945,11 +1014,12 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
             .finally(() => refreshOrganization(client.accountId))
           if (insideArchive || albumId !== folder.id) {
             navigateAlbum(folder.id)
-            recordAlbumRoute(client.accountId, { kind: 'albums', albumId: folder.id })
+            route = { kind: 'albums', albumId: folder.id }
+            recordAlbumRoute(client.accountId, route)
           }
+          target = photos.peer
           await withTelegramCooldown(() => refresh(client, photos.peer))
           setSourceId(photos.id)
-          target = photos.peer
           setBusy(`Sending to ${sourceName}…`)
         }
         for (let index = startIndex; index < jobs.length; index++) {
@@ -957,11 +1027,11 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           const name = uploadName(item)
           const transfer = item.transfer ?? client.createUpload(
             item.file.name === name ? item.file : new File([item.file], name, { type: item.file.type, lastModified: item.file.lastModified }),
-            item.id, target,
+            item.id, target, item.checkpoint,
           )
           function update(state: Job['state'], progress = 0) {
             jobs[index] = { ...item, name, transfer, state }
-            setQueue({ ...queue, jobs: [...jobs], index, progress, source: target, waitUntil: undefined })
+            setQueue({ ...batch, jobs: [...jobs], index, progress, source: target, waitUntil: undefined })
           }
           update('sending', Math.floor(100 * transfer.uploaded / item.file.size))
           try {
@@ -984,7 +1054,10 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
               setNotice(reason instanceof UploadConfirmationPending ? reason.message
                 : 'Telegram has already seen this upload ID. Refresh the current chat to check for the file.')
             } else if (controller.signal.aborted) {
-              if (controller.signal.reason === pausedUpload) {
+              if (controller.signal.reason === savedUpload) {
+                update('paused')
+                await saveRemaining(index)
+              } else if (controller.signal.reason === pausedUpload) {
                 update('paused')
                 setNotice('Upload paused. You can resume this transfer.')
               } else {
@@ -999,14 +1072,16 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
             return
           }
         }
-        if (jobs.length > 1) {
-          const confirmed = jobs.filter((item) => item.state === 'confirmed').length
-          setNotice(`Telegram confirmed ${confirmed} of ${jobs.length} files in ${sourceName}.${confirmed < jobs.length ? ' Refresh the current chat to check the remaining files.' : ''}`)
+        const total = priorCount + jobs.length
+        if (total > 1) {
+          const confirmed = priorConfirmed + jobs.filter((item) => item.state === 'confirmed').length
+          setNotice(`Telegram confirmed ${confirmed} of ${total} files in ${sourceName}.${confirmed < total ? ' Refresh the current chat to check the remaining files.' : ''}`)
         }
       } catch (reason) {
         if (!controller.signal.aborted) throw reason
-        setNotice(controller.signal.reason === pausedUpload ? 'Upload paused. You can resume this transfer.' : 'Transfer cancelled locally.')
         setQueue(current => current && { ...current, waitUntil: undefined })
+        if (controller.signal.reason === savedUpload) await saveRemaining(startIndex)
+        else setNotice(controller.signal.reason === pausedUpload ? 'Upload paused. You can resume this transfer.' : 'Transfer cancelled locally.')
       } finally {
         sendAbort.current = null
         if (changedChatId !== undefined && session.current === client) refreshPhotoCounts(new Set([changedChatId]))
@@ -1606,6 +1681,18 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       </div>
     </div>
     {busy || notice ? <p className="feedback saved-feedback" role="status">{busy || notice}</p> : null}
+    {savedBatch && !queue && <section className="feedback saved-feedback" aria-label="Saved upload">
+      <p><strong>{savedBatch.destination}</strong> · {savedBatch.files.length.toLocaleString()} files left</p>
+      {savedBatch.waitUntil > Date.now() && <p className="file-meta">
+        Telegram’s wait ends at {new Date(savedBatch.waitUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.
+      </p>}
+      <div className="saved-actions">
+        <button className="button primary" disabled={Boolean(busy)} onClick={() => void openSavedBatch(savedBatch)}>
+          {JSON.stringify(uploadRoute()) === JSON.stringify(savedBatch.route) ? 'Resume saved upload' : 'Open upload album'}
+        </button>
+        <button className="button" disabled={Boolean(busy)} onClick={() => void openSavedBatch(savedBatch, true)}>Discard saved upload</button>
+      </div>
+    </section>}
     {coverSyncFailure && <p className="feedback saved-feedback" role="status">
       {coverSyncFailure} Choose Refresh to retry. Cover changes are kept on this device.
     </p>}
@@ -1681,6 +1768,8 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
       {!queue || !job ? <button className="button primary" onClick={() => picker.current?.click()} disabled={Boolean(busy)}><FileUp size={17} /> Choose files</button>
         : queue.waitUntil ? <div className="saved-actions">
           <UploadCooldown deadline={queue.waitUntil} />
+          <button className="button primary" disabled={Boolean(savedBatch) || Boolean(sendAbort.current?.signal.aborted)}
+            onClick={() => sendAbort.current?.abort(savedUpload)}>Save for later</button>
           <button className="button" onClick={() => sendAbort.current?.abort(pausedUpload)}>Pause upload</button>
           <button className="button" onClick={() => sendAbort.current?.abort()}>Cancel upload</button>
         </div> : job.state === 'sending' ? <div className="saved-progress">
@@ -1705,7 +1794,7 @@ export default function SavedMessages({ theme, onTheme, themePending, onBack, sh
           }}>{job.state === 'confirmed' ? 'Done' : 'Dismiss'}</button>
         </div>}
       {multipleUploads && queue && <details className="saved-upload-queue" open={job?.state === 'ready'}>
-        <summary>{queue.jobs.filter((item) => item.state === 'confirmed').length} of {queue.jobs.length} files confirmed</summary>
+        <summary>{(queue.priorConfirmed ?? 0) + queue.jobs.filter((item) => item.state === 'confirmed').length} of {(queue.priorCount ?? 0) + queue.jobs.length} files confirmed</summary>
         <ol>
           {queue.jobs.map((item, index) => <li key={`${item.id.low}:${item.id.high}`}>
             {item.state === 'ready' && <div className="saved-upload-row">

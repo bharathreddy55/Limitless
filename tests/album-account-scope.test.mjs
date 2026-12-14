@@ -248,6 +248,39 @@ test('recovers covers across site addresses and resumes a rate-limited upload ba
       detail: 'Telegram asks you to wait 13 seconds before trying again.',
     })
 
+    const deadline = Date.now() + 35 * 60 * 1000
+    await productionPage.evaluate(async waitUntil => {
+      const { saveUploadBatch } = await import('/cover.js')
+      await saveUploadBatch(17, {
+        id: 'large-batch', destination: 'Nested album',
+        route: { kind: 'archive', albumId: null, path: ['Trip'], chatId: -37 },
+        source: { chatId: -37, title: 'Trip', archive: true },
+        priorCount: 78, priorConfirmed: 78, waitUntil,
+        files: [{ id: { low: 9, high: 17 }, name: 'remaining.jpg', file: new File(['real staged data'], 'remaining.jpg'), checkpoint: {
+          accepted: true, messageId: 501, document: { id: '999', accessHash: '777', fileReference: new Uint8Array([4, 2]) },
+        } }],
+      })
+    }, deadline)
+    await productionPage.reload()
+    const saved = await productionPage.evaluate(async () => {
+      const { readSavedUpload, takeSavedUpload } = await import('/cover.js')
+      const otherAccount = await readSavedUpload(29)
+      const claims = await Promise.all([takeSavedUpload(17, 'large-batch'), takeSavedUpload(17, 'large-batch')])
+      const claimed = claims.find(Boolean)
+      const item = claimed.files[0]
+      return {
+        isolated: otherAccount === undefined, claimCount: claims.filter(Boolean).length,
+        data: await item.file.text(), name: item.file.name, uploadId: item.id,
+        documentId: item.checkpoint.document.id, reference: [...item.checkpoint.document.fileReference],
+        alreadySent: item.checkpoint.accepted && item.checkpoint.messageId === 501,
+        confirmed: claimed.priorConfirmed, waitUntil: claimed.waitUntil,
+      }
+    })
+    assert.deepEqual(saved, {
+      isolated: true, claimCount: 1, data: 'real staged data', name: 'remaining.jpg', uploadId: { low: 9, high: 17 },
+      documentId: '999', reference: [4, 2], alreadySent: true, confirmed: 78, waitUntil: deadline,
+    })
+
     const result = await productionPage.evaluate(async ({ name, operation }) => {
       const { coverCaption, findSavedCoverRecords } = await import('/cover.js')
       const document = { _: 'document', size: 100, attributes: [{ _: 'documentAttributeFilename', fileName: name }] }

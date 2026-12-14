@@ -22,6 +22,7 @@ type UploadProgress = (sent: number, total: number) => void
 export type StagedUpload = {
   readonly uploaded: number
   reset(): void
+  checkpoint(): UploadCheckpoint
   run(signal: AbortSignal, onProgress: UploadProgress): Promise<SavedFile>
 }
 export type SavedFile = RemoteDisplayFile & {
@@ -52,11 +53,15 @@ export function isDuplicateUpload(error: unknown) {
 export class UploadConfirmationPending extends TelegramError {}
 
 type UploadReceipt = {
-  document?: tl.RawDocument
+  document?: Pick<tl.RawDocument, 'id' | 'accessHash' | 'fileReference'>
   lastMessageId?: number
   messageId?: number
   attempted?: boolean
   accepted?: boolean
+}
+
+export type UploadCheckpoint = Omit<UploadReceipt, 'document'> & {
+  document?: { id: string; accessHash: string; fileReference: Uint8Array }
 }
 
 async function uploadHistory(client: Pick<TelegramClient, 'call'>, peer: tl.TypeInputPeer, signal: AbortSignal, minId: number, limit: number) {
@@ -150,7 +155,7 @@ export async function sendUploadedDocument(client: Pick<TelegramClient, 'call'>,
       if (message) return message
       if (receipt.accepted) throw pending()
     }
-    if (tl.RpcError.is(reason) && /^FILE_REFERENCE(?:_\d+)?_(?:EXPIRED|INVALID)$/.test(reason.text)) receipt.document = undefined
+    if (tl.RpcError.is(reason) && /^FILE_REFERENCE(?:_(?:\d+|%d))?_(?:EXPIRED|INVALID)$/.test(reason.text)) receipt.document = undefined
     throw reason
   }
 
@@ -671,13 +676,20 @@ export async function createSavedSession() {
       return missing
     },
 
-    createUpload(file: File, id: UploadId, source: FileSource): StagedUpload {
+    createUpload(file: File, id: UploadId, source: FileSource, checkpoint?: UploadCheckpoint): StagedUpload {
       const account = connection.accountId
       const parts = stageDocument(file)
-      const receipt: UploadReceipt = {}
+      const document = checkpoint?.document
+      const receipt: UploadReceipt = {
+        ...checkpoint, document: document && { ...document, id: Long.fromString(document.id), accessHash: Long.fromString(document.accessHash) },
+      }
       return {
         get uploaded() { return parts?.uploaded ?? 0 },
         reset() { parts?.reset() },
+        checkpoint() {
+          const current = receipt.document
+          return { ...receipt, document: current && { ...current, id: current.id.toString(), accessHash: current.accessHash.toString() } }
+        },
         async run(signal, onProgress) {
           if (connection.accountId !== account) throw new TelegramError('Reconnect the account that started this upload.')
           try {

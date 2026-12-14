@@ -1,5 +1,6 @@
 import { folderSegments, makeFolder, sampleFiles, sampleFolders, type Folder, type Library, type LibraryFile, type Theme } from './library'
 import { albumLabel } from './telegram/album-title'
+import type { SavedUploadBatch } from './telegram/upload-draft'
 
 const stores = ['files', 'folders', 'preferences'] as const
 type Store = typeof stores[number]
@@ -160,6 +161,33 @@ async function write(store: Store, operation: (store: IDBObjectStore) => void) {
   const transaction = db.transaction(store, 'readwrite')
   operation(transaction.objectStore(store))
   await committed(transaction)
+}
+
+const savedUploadKey = (account: number) => `telegram-saved-upload:${account}`
+
+export async function readSavedUpload(account: number): Promise<SavedUploadBatch | undefined> {
+  const db = await openDatabase()
+  const tx = db.transaction('preferences')
+  const request = tx.objectStore('preferences').get(savedUploadKey(account))
+  await committed(tx)
+  return request.result
+}
+
+export const saveUploadBatch = (account: number, batch: SavedUploadBatch) =>
+  write('preferences', store => store.add(batch, savedUploadKey(account)))
+
+export async function takeSavedUpload(account: number, batchId: string): Promise<SavedUploadBatch | undefined> {
+  let found: SavedUploadBatch | undefined
+  await write('preferences', store => {
+    const key = savedUploadKey(account)
+    const request = store.get(key)
+    request.onsuccess = () => {
+      if (request.result?.id !== batchId) return
+      found = request.result
+      store.delete(key)
+    }
+  })
+  return found
 }
 
 export const addFiles = (files: LibraryFile[]) => write('files', (store) => files.forEach((file) => store.add(file)))
